@@ -1,0 +1,11 @@
+name: basic_screener
+priority: 20
+role: baseline
+description: >-
+  Doc example filter screen, equal weight, no ranking (ROE >= 15%, 3y revenue CAGR >= 10%,
+  D/E <= 1, market cap >= INR 1,000 cr). MVP question - does the model beat a basic screener?
+signal: {type: filter_only, column: null}
+filters: {min_roe: 15, min_revenue_growth: 10, max_debt_to_equity: 1, min_market_cap: 1000}
+portfolio: {top_n: null, max_position: 1.0}
+requires_fundamentals: true
+rebalance: M

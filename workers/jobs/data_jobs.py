@@ -68,6 +68,9 @@ def sync_universe(index_code: str | None = None) -> dict:
         nse = _nse()
         h.summary["instruments"] = sync_instruments(s, nse)
         h.summary["constituents"] = sync_constituents(s, nse, index_code)
+        for extra in universe_config().get("sector_sources", []):
+            if extra != index_code:
+                h.summary[f"sectors_{extra}"] = sync_constituents(s, nse, extra)
         h.add(h.summary["instruments"]["new"] + h.summary["constituents"]["added"])
         return h.summary
 
@@ -189,3 +192,32 @@ def price_coverage() -> pd.DataFrame:
         rows = s.execute(select(DailyPrice.source, func.count(), func.min(DailyPrice.trade_date),
                                 func.max(DailyPrice.trade_date)).group_by(DailyPrice.source)).all()
     return pd.DataFrame(rows, columns=["source", "rows", "first", "last"])
+
+
+# ------------------------------------------------------------------ Phase 4: survivorship-free history
+
+
+def backfill_bhavcopy_history(years: int = 10, start: date | None = None, end: date | None = None) -> dict:
+    """Every NSE EQ/BE/BZ stock from every bhavcopy, chronologically; resumable."""
+    from data_engine.ingestion.history import backfill_bhavcopy, drop_superseded_yfinance_rows, load_resolver
+
+    end = end or calendar.latest_expected_session()
+    start = start or end - timedelta(days=int(365.25 * years))
+    with session_scope() as s, ingestion_run(s, "backfill_bhavcopy", {"start": start, "end": end}) as h:
+        resolver = load_resolver(s, _nse().fetch_symbol_changes())
+        h.summary.update(backfill_bhavcopy(s, _bhav(), resolver, start, end, h))
+        h.summary["yfinance_rows_superseded"] = drop_superseded_yfinance_rows(s)
+        return {**h.summary, "errors": len(h.errors)}
+
+
+def rebuild_corporate_actions(instrument_ids: list[int] | None = None) -> dict:
+    """Re-infer gap-based splits/demergers, then rebuild all adjustment factors."""
+    from data_engine.ingestion.history import reinfer_gap_actions
+
+    with session_scope() as s, ingestion_run(s, "rebuild_corporate_actions", {}) as h:
+        if instrument_ids is None:
+            instrument_ids = [int(x) for x in s.scalars(select(DailyPrice.instrument_id).distinct())]
+        h.summary["inferred_actions"] = reinfer_gap_actions(s, instrument_ids)
+        h.summary["adjustment_factors"] = rebuild_adjustment_factors(s, instrument_ids)
+        h.summary["instruments"] = len(instrument_ids)
+        return dict(h.summary)

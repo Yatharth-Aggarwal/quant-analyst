@@ -1,0 +1,5 @@
+name: quality_only
+priority: 2
+description: Fundamental quality sub-score only (profitability + financial health).
+signal: {type: subscore, column: quality}
+rebalance: M

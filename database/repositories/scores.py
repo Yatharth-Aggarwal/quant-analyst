@@ -112,18 +112,21 @@ def score_for(session: Session, run_id: str, instrument_id: int) -> QuantScore |
     return session.get(QuantScore, (run_id, instrument_id))
 
 
-def score_history(session: Session, instrument_id: int, model_version: str, limit: int = 250) -> list[dict]:
+def score_history(session: Session, instrument_id: int, model_version: str, limit: int = 250,
+                  universe: str | None = None) -> list[dict]:
     stmt = (
-        select(QuantScore, ScoringRun.config_hash)
+        select(QuantScore, ScoringRun.config_hash, ScoringRun.universe)
         .join(ScoringRun, ScoringRun.id == QuantScore.run_id)
         .where(QuantScore.instrument_id == instrument_id, QuantScore.model_version == model_version,
                ScoringRun.status == "success")
         .order_by(QuantScore.as_of_date.desc(), ScoringRun.finished_at.desc())
         .limit(limit)
     )
+    if universe:
+        stmt = stmt.where(ScoringRun.universe == universe)
     out = []
-    for qs, h in session.execute(stmt).all():
-        out.append({"as_of_date": qs.as_of_date.isoformat(), "run_id": qs.run_id, "config_hash": h,
+    for qs, h, uni in session.execute(stmt).all():
+        out.append({"as_of_date": qs.as_of_date.isoformat(), "run_id": qs.run_id, "config_hash": h, "universe": uni,
                     **{c: getattr(qs, c) for c in SCORE_COLS}, "rank": qs.rank, "eligible": qs.eligible})
     return out
 

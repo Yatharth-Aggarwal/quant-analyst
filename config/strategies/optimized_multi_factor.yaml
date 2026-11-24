@@ -1,0 +1,9 @@
+name: optimized_multi_factor
+priority: 7
+role: walk_forward
+description: >-
+  Robust IC-weighted composite re-estimated on each walk-forward training window only
+  (ICIR-proportional, clipped at 0, capped at 35%, shrunk 50% toward equal). Only valid
+  out-of-sample via `qa walk-forward`; never fitted on the period it is evaluated on.
+signal: {type: composite, weights: walk_forward}
+rebalance: M

@@ -141,3 +141,27 @@ def load_factors(session: Session, ids: list[int] | None = None) -> pd.DataFrame
     if ids is not None:
         stmt = stmt.where(AdjustmentFactor.instrument_id.in_(ids))
     return pd.DataFrame(session.execute(stmt).all(), columns=["instrument_id", "ex_date", "kind", "factor"])
+
+
+def load_return_panel(session: Session, start: date | None, end: date | None) -> pd.DataFrame:
+    """Lean long frame for backtests: [instrument_id, date, px, tr, traded_value] for ALL instruments.
+
+    px = split/bonus/demerger-adjusted close; tr = px also adjusted for dividends (total return).
+    """
+    stmt = select(DailyPrice.instrument_id, DailyPrice.trade_date, DailyPrice.close, DailyPrice.traded_value)
+    if start:
+        stmt = stmt.where(DailyPrice.trade_date >= start)
+    if end:
+        stmt = stmt.where(DailyPrice.trade_date <= end)
+    raw = pd.DataFrame(session.execute(stmt).all(), columns=["instrument_id", "date", "close", "traded_value"])
+    if raw.empty:
+        return raw
+    raw["date"] = pd.to_datetime(raw["date"])
+    raw["close"] = raw["close"].astype(float)
+    raw["traded_value"] = raw["traded_value"].astype(float)
+    px = raw[["instrument_id", "date", "close"]].assign(open=raw["close"], high=raw["close"], low=raw["close"],
+                                                        volume=0.0)
+    adj = apply_adjustments(px, load_factors(session, None))
+    return pd.DataFrame({"instrument_id": raw["instrument_id"].values, "date": raw["date"].values,
+                         "px": adj["close"].values, "tr": adj["tr_close"].values,
+                         "traded_value": raw["traded_value"].values})

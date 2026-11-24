@@ -12,7 +12,8 @@ from sqlalchemy import create_engine, text
 from tests.fixtures import synthetic as syn
 
 AS_OF = date(2025, 11, 21)
-TABLES = ["audit_logs", "data_quality_issues", "ingestion_runs", "market_regimes", "factor_values", "quant_scores",
+TABLES = ["backtest_trades", "backtest_holdings", "backtest_nav", "backtest_runs", "research_runs",
+          "instrument_aliases", "audit_logs", "data_quality_issues", "ingestion_runs", "market_regimes", "factor_values", "quant_scores",
           "scoring_runs", "financial_statements", "adjustment_factors", "corporate_actions", "benchmark_prices",
           "daily_prices", "index_constituents", "instrument_symbol_history", "instruments"]
 
@@ -21,14 +22,16 @@ def _reset_caches():
     import apps.api.deps as deps
     from common.settings import get_settings
     from database.session import get_engine
+    from workers.jobs.backtest_jobs import reset_context
 
     get_settings.cache_clear()
     get_engine.cache_clear()
     deps._factory = None
+    reset_context()
 
 
 @pytest.fixture(scope="session")
-def test_db():
+def test_db(tmp_path_factory):
     from common.settings import get_settings
 
     url = get_settings().test_database_url
@@ -37,8 +40,10 @@ def test_db():
     except Exception as exc:  # pragma: no cover - environment dependent
         pytest.skip(f"test database not reachable ({exc.__class__.__name__}); run `docker compose up -d db`")
 
-    previous = os.environ.get("DATABASE_URL")
+    previous = {k: os.environ.get(k) for k in ("DATABASE_URL", "SNAPSHOT_DIR", "CACHE_DIR")}
     os.environ["DATABASE_URL"] = url
+    os.environ["SNAPSHOT_DIR"] = str(tmp_path_factory.mktemp("snapshots"))
+    os.environ["CACHE_DIR"] = str(tmp_path_factory.mktemp("cache"))
     _reset_caches()
 
     from alembic import command
@@ -57,10 +62,11 @@ def test_db():
     _seed(url)
     yield url
 
-    if previous is None:
-        os.environ.pop("DATABASE_URL", None)
-    else:
-        os.environ["DATABASE_URL"] = previous
+    for k, v in previous.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
     _reset_caches()
 
 

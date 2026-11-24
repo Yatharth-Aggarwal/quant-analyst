@@ -93,6 +93,96 @@ def ingest_actions(symbols: list[str] = typer.Option(None, "--symbols", "-s"),
     _print(job(symbols or None, index_code))
 
 
+@app.command("backfill-bhavcopy")
+def backfill_bhavcopy(years: int = typer.Option(10), start: str = typer.Option(None), end: str = typer.Option(None)) -> None:
+    """Survivorship-free history: every NSE stock from every daily bhavcopy (resumable)."""
+    from workers.jobs.data_jobs import backfill_bhavcopy_history
+
+    _print(backfill_bhavcopy_history(years, _date(start), _date(end)))
+
+
+@app.command("rebuild-actions")
+def rebuild_actions() -> None:
+    """Re-infer gap-based splits/demergers and rebuild adjustment factors for all instruments."""
+    from workers.jobs.data_jobs import rebuild_corporate_actions
+
+    _print(rebuild_corporate_actions())
+
+
+@app.command("score-history")
+def score_history(start: str = typer.Option("2017-12-01"), end: str = typer.Option(None),
+                  freq: str = typer.Option("W", help="W | M | Q snapshot frequency"),
+                  model: str = typer.Option("multi_factor_v1"), workers: int = typer.Option(4),
+                  overwrite: bool = typer.Option(False)) -> None:
+    """Historical score snapshots on the LIQUID_500 universe (parallel, resumable)."""
+    from workers.jobs.history_jobs import score_history as job
+
+    _print(job(_date(start), _date(end), freq, model, workers, overwrite))
+
+
+@app.command("backtest")
+def backtest(strategy: str = typer.Argument(..., help="strategy name (config/strategies/*.yaml)"),
+             start: str = typer.Option(None), end: str = typer.Option(None),
+             rebalance: str = typer.Option(None, help="W | M | Q"), top_n: int = typer.Option(None),
+             weighting: str = typer.Option(None, help="equal | inverse_vol"),
+             cost: str = typer.Option("india_delivery_v1"), capital: float = typer.Option(1e7)) -> None:
+    """Run and store one backtest; prints headline metrics + data-quality classification."""
+    from backtesting.strategies.spec import load_strategy
+    from workers.jobs.backtest_jobs import headline, run_strategy
+
+    over = {k: v for k, v in {"rebalance": rebalance, "top_n": top_n, "weighting": weighting}.items() if v}
+    r = run_strategy(load_strategy(strategy).variant(**over), _date(start), _date(end), cost, capital)
+    _print({**headline(r), "benchmark": r["benchmark"], "data_quality": r["data_quality"],
+            "by_year": r["metrics"].get("by_year"), "by_regime": r["metrics"].get("by_regime")})
+
+
+@app.command("backtest-headline")
+def backtest_headline(rebalance: str = typer.Option("M"), top_n: int = typer.Option(20),
+                      weighting: str = typer.Option("equal")) -> None:
+    """All strategies + baselines side by side on the long and the common fundamental window."""
+    from workers.jobs.backtest_jobs import headline_comparison
+
+    _print(headline_comparison(rebalance, top_n, weighting))
+
+
+@app.command("backtest-grid")
+def backtest_grid(strategies: list[str] = typer.Option(None, "--strategy", "-s"),
+                  rebalances: str = typer.Option("W,M,Q"), top_ns: str = typer.Option("10,20,30,50"),
+                  weightings: str = typer.Option("equal,inverse_vol")) -> None:
+    """Experiment grid: rebalance x top-N x weighting for each strategy (stored, comparable)."""
+    from workers.jobs.backtest_jobs import run_grid
+
+    _print(run_grid(strategies or None, tuple(rebalances.split(",")), tuple(int(x) for x in top_ns.split(",")),
+                    tuple(weightings.split(","))))
+
+
+@app.command("factor-research")
+def factor_research(horizons: str = typer.Option("5,21,63")) -> None:
+    """Rank IC, quintile spreads, drop-one attribution, sub-score correlation, sector concentration."""
+    from workers.jobs.backtest_jobs import factor_research as job
+
+    _print(job(tuple(int(h) for h in horizons.split(","))))
+
+
+@app.command("walk-forward")
+def walk_forward(variant: str = typer.Option("price_only", help="price_only | full"),
+                 train_months: int = typer.Option(None), test_months: int = typer.Option(None),
+                 horizon: int = typer.Option(21), top_n: int = typer.Option(20)) -> None:
+    """Out-of-sample comparison of doc / equal / robust IC-weighted sub-score weightings."""
+    from workers.jobs.backtest_jobs import walk_forward as job
+
+    _print(job(variant, train_months, test_months, horizon, top_n))
+
+
+@app.command("import-benchmark")
+def import_benchmark(index_code: str = typer.Argument(..., help="e.g. NIFTY_50_TRI"),
+                     file: str = typer.Option(..., "--file", "-f", help="CSV downloaded from niftyindices.com")) -> None:
+    """Import an index history (e.g. Nifty 50 / 500 TRI) to use as the backtest benchmark."""
+    from workers.jobs.backtest_jobs import import_benchmark as job
+
+    _print(job(index_code, file))
+
+
 @app.command("validate")
 def validate(as_of: str = typer.Option(None, help="YYYY-MM-DD (default: today)")) -> None:
     """Run data-quality checks over the universe."""

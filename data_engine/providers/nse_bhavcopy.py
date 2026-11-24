@@ -17,7 +17,7 @@ from data_engine.providers.http import ArchiveClient
 UDIFF_URL = "https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
 LEGACY_URL = "https://nsearchives.nseindia.com/content/historical/EQUITIES/{d:%Y}/{mon}/cm{d:%d}{mon}{d:%Y}bhav.csv.zip"
 UDIFF_START = date(2024, 7, 8)
-EQUITY_SERIES = {"EQ", "BE", "BZ", "SM", "ST"}
+EQUITY_SERIES = {"EQ", "BE", "BZ"}  # SME (SM/ST) boards excluded
 
 
 def _read_zip_csv(raw: bytes) -> pd.DataFrame:
@@ -33,6 +33,7 @@ def parse_udiff(df: pd.DataFrame, series: set[str] = EQUITY_SERIES) -> pd.DataFr
         "symbol": df["TckrSymb"].str.strip(),
         "isin": df["ISIN"].str.strip(),
         "series": df["SctySrs"].str.strip(),
+        "name": df["FinInstrmNm"].str.strip(),
         "date": pd.to_datetime(df["TradDt"]).dt.date,
         "open": num("OpnPric"), "high": num("HghPric"), "low": num("LwPric"), "close": num("ClsPric"),
         "prev_close": num("PrvsClsgPric"), "volume": num("TtlTradgVol"), "traded_value": num("TtlTrfVal"),
@@ -49,7 +50,8 @@ def parse_legacy(df: pd.DataFrame, series: set[str] = EQUITY_SERIES) -> pd.DataF
         "symbol": df["SYMBOL"].str.strip(),
         "isin": df["ISIN"].str.strip(),
         "series": df["SERIES"].str.strip(),
-        "date": pd.to_datetime(df["TIMESTAMP"].str.strip(), format="%d-%b-%Y").dt.date,
+        "name": None,
+        "date": _legacy_dates(df["TIMESTAMP"]),
         "open": num("OPEN"), "high": num("HIGH"), "low": num("LOW"), "close": num("CLOSE"),
         "prev_close": num("PREVCLOSE"), "volume": num("TOTTRDQTY"), "traded_value": num("TOTTRDVAL"),
         "num_trades": num("TOTALTRADES") if "TOTALTRADES" in df else pd.NA,
@@ -57,11 +59,21 @@ def parse_legacy(df: pd.DataFrame, series: set[str] = EQUITY_SERIES) -> pd.DataF
     return _prefer_eq(out)
 
 
+def _legacy_dates(col: pd.Series) -> pd.Series:
+    """Legacy bhavcopies use '01-JAN-2024' but some files use a 2-digit year ('13-Jul-20')."""
+    raw = col.str.strip()
+    d = pd.to_datetime(raw, format="%d-%b-%Y", errors="coerce")
+    d = d.fillna(pd.to_datetime(raw, format="%d-%b-%y", errors="coerce"))
+    if d.isna().any():
+        d = d.fillna(pd.to_datetime(raw, dayfirst=True, errors="coerce"))
+    return d.dt.date
+
+
 def _prefer_eq(out: pd.DataFrame) -> pd.DataFrame:
     """One row per ISIN: prefer the EQ series over BE/BZ etc."""
     out = out.assign(_pri=(out["series"] != "EQ").astype(int)).sort_values(["isin", "_pri"])
-    out = out.drop_duplicates("isin", keep="first").drop(columns=["_pri", "series"])
-    return out.dropna(subset=["close"]).reset_index(drop=True)[PRICE_COLUMNS]
+    out = out.drop_duplicates("isin", keep="first").drop(columns=["_pri"])
+    return out.dropna(subset=["close"]).reset_index(drop=True)[PRICE_COLUMNS + ["series", "name"]]
 
 
 class NseBhavcopyProvider:

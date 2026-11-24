@@ -97,3 +97,10 @@ def test_latest_expected_session_respects_cutoff_and_weekends():
     assert latest_expected_session(datetime(2026, 11, 24, 20, 0, tzinfo=IST)) == date(2026, 11, 24)
     assert latest_expected_session(datetime(2026, 11, 22, 20, 0, tzinfo=IST)) == date(2026, 11, 20)  # Sunday
     assert latest_expected_session(datetime(2026, 11, 23, 9, 0, tzinfo=IST)) == date(2026, 11, 20)   # Mon AM
+
+
+def test_parse_legacy_two_digit_year():
+    csv = ("SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,\n"
+           "TCS,EQ,2200,2210,2190,2205,2205,2195,100,220500,13-Jul-20,10,INE467B01029,\n")
+    df = parse_legacy(pd.read_csv(io.StringIO(csv), dtype=str))
+    assert df.iloc[0]["date"] == date(2020, 7, 13)

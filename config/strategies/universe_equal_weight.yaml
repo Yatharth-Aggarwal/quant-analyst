@@ -1,0 +1,7 @@
+name: universe_equal_weight
+priority: 21
+role: baseline
+description: Every eligible LIQUID_500 stock, equal weight (market baseline; run with zero costs as a benchmark).
+signal: {type: filter_only, column: null}
+portfolio: {top_n: null, max_position: 1.0, max_sector_weight: 1.0}
+rebalance: M

@@ -1,0 +1,5 @@
+name: low_volatility
+priority: 8
+description: Lowest trailing 1-year volatility (price-only defensive factor).
+signal: {type: factor, column: volatility_1y, higher_is_better: false}
+rebalance: M

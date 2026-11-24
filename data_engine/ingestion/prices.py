@@ -16,7 +16,6 @@ from data_engine.providers.base import (
     HistoricalPriceProvider,
 )
 from data_engine.validation import reconcile_closes
-from database.repositories import instruments as inst_repo
 from database.repositories import prices as price_repo
 from database.repositories.system import RunHandle, replace_open_issues
 
@@ -53,10 +52,13 @@ def backfill_history(session: Session, provider: HistoricalPriceProvider, instru
 
 def ingest_eod_day(session: Session, provider: EodPriceProvider, trade_date: date, handle: RunHandle) -> dict:
     """Load one bhavcopy. Raises NotAvailable on holidays / not-yet-published days."""
+    from data_engine.ingestion.history import load_resolver, persist_aliases
+
     df = provider.fetch_day(trade_date)
-    imap = inst_repo.isin_map(session)
-    df = df.assign(instrument_id=df["isin"].map(imap)).dropna(subset=["instrument_id"])
-    df["instrument_id"] = df["instrument_id"].astype(int)
+    resolver = load_resolver(session)
+    resolver.start_day(trade_date)
+    df = df.assign(instrument_id=resolver.resolve_frame(df))
+    persist_aliases(session, resolver)
 
     # Reconcile against rows already loaded from another source for the same date.
     existing = price_repo.load_raw_prices(session, list(df["instrument_id"]), trade_date, trade_date)

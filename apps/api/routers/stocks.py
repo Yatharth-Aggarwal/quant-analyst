@@ -52,7 +52,9 @@ def stock_overview(symbol: str, model: str = "multi_factor_v1", session: Session
         last = ohlcv.iloc[-1]
         price = {"date": ohlcv.index[-1].date(), "close": last["raw_close"], "adjusted_close": last["close"],
                  "volume": last["volume"], "source": last["source"]}
-    run = score_repo.latest_run(session, model)
+    from workers.jobs.common import default_index
+
+    run = score_repo.latest_run(session, model, universe=default_index())
     score = None
     if run:
         qs = score_repo.score_for(session, run.id, inst.id)

@@ -74,3 +74,17 @@ def test_future_corporate_actions_ignored(base):
     a = compute_factor_matrix(u, p, b, f, syn.empty_actions(), AS_OF_BEFORE)
     z = compute_factor_matrix(u, p, b, f, actions, AS_OF_BEFORE)
     assert a.loc[1, "market_cap"] == pytest.approx(z.loc[1, "market_cap"])
+
+
+def test_historical_snapshot_path_matches_truncated_data(base):
+    """The pre-indexed path used for historical snapshots must equal recomputing from scratch
+    on data truncated at as_of (no information from after the snapshot date)."""
+    from quant_engine.scoring.factors import PreparedData, compute_factor_matrix_prepared
+
+    u, p, b, f = base
+    as_of = pd.Timestamp("2025-06-13")
+    prepared = PreparedData.build(p, f, syn.empty_actions())
+    fast = compute_factor_matrix_prepared(u, prepared, b, as_of)
+    truncated = compute_factor_matrix(u, p[p["date"] <= as_of], b[b.index <= as_of],
+                                      f[f["published_date"] <= as_of], syn.empty_actions(), as_of)
+    pd.testing.assert_frame_equal(fast, truncated)

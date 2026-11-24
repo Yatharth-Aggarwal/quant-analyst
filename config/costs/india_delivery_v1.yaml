@@ -1,0 +1,22 @@
+# Indian equity DELIVERY trading costs (NSE). Rates are fractions of trade value.
+# Verify against current SEBI / NSE / state stamp-duty circulars before relying on them;
+# change values in a NEW file (e.g. india_delivery_v2.yaml) so old backtests stay reproducible.
+version: india_delivery_v1
+
+brokerage_pct: 0.0          # many discount brokers charge zero on delivery; e.g. 0.0003 = 3 bps
+brokerage_cap_inr: null     # optional per-order cap
+stt_buy: 0.001              # Securities Transaction Tax, delivery: 0.1% on buy
+stt_sell: 0.001             #                                   0.1% on sell
+exchange_txn: 0.0000297     # NSE transaction charge ~0.00297%
+sebi_fee: 0.000001          # INR 10 per crore
+stamp_duty_buy: 0.00015     # 0.015% on buy (delivery)
+gst: 0.18                   # on brokerage + exchange charge + SEBI fee
+
+# Market impact / slippage per side:
+#   slippage = base_bps / 1e4 + impact_coefficient * daily_vol * sqrt(trade_value / ADV20)
+slippage_base_bps: 5
+impact_coefficient: 1.0
+max_slippage: 0.02          # cap per trade (2%)
+
+# Liquidity constraint: a position may not exceed this share of 20-day ADV.
+max_participation: 0.05

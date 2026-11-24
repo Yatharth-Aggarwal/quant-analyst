@@ -1,0 +1,5 @@
+name: multi_factor_v1
+priority: 1
+description: Current composite Quant Score (doc weights Q25/M20/T15/G15/V10/R15). Does our existing score work?
+signal: {type: subscore, column: overall}
+rebalance: M

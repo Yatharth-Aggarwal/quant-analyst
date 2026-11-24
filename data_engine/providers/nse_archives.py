@@ -13,6 +13,7 @@ from data_engine.providers.http import ArchiveClient
 
 EQUITY_LIST_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 INDEX_LIST_URL = "https://archives.nseindia.com/content/indices/{file}"
+SYMBOL_CHANGE_URL = "https://archives.nseindia.com/content/equities/symbolchange.csv"
 
 
 def parse_equity_list(raw: bytes) -> pd.DataFrame:
@@ -59,3 +60,11 @@ class NseArchivesProvider:
             raise ProviderError(f"unsupported index {index_code}; known: {sorted(files)}")
         key = f"indices/{index_code}_{date.today():%Y%m%d}.csv"
         return parse_index_list(self.client.get(INDEX_LIST_URL.format(file=files[index_code]), cache_key=key))
+
+    def fetch_symbol_changes(self) -> dict[str, str]:
+        """{old symbol: new symbol} from NSE's symbol-change history."""
+        from data_engine.normalization.identity import parse_symbol_changes
+
+        key = f"equity_list/symbolchange_{date.today():%Y%m%d}.csv"
+        raw = self.client.get(SYMBOL_CHANGE_URL, cache_key=key)
+        return parse_symbol_changes(pd.read_csv(io.BytesIO(raw), dtype=str, encoding="latin-1"))

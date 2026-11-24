@@ -243,6 +243,101 @@ class MarketRegime(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class InstrumentAlias(Base):
+    """Every ISIN ever seen for an instrument (Indian ISINs change on face-value splits)."""
+
+    __tablename__ = "instrument_aliases"
+
+    isin: Mapped[str] = mapped_column(String(12), primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id"), index=True, nullable=False)
+    symbol: Mapped[str | None] = mapped_column(String(32))
+    first_seen: Mapped[date | None] = mapped_column(Date)
+    last_seen: Mapped[date | None] = mapped_column(Date)
+    link_method: Mapped[str] = mapped_column(String(24), nullable=False)  # master | symbol | symbol_change | new
+
+
+# ------------------------------------------------------------------ backtesting & research
+
+
+class BacktestRun(Base):
+    __tablename__ = "backtest_runs"
+    __table_args__ = (Index("ix_bt_name_created", "strategy_name", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    strategy_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    experiment: Mapped[str | None] = mapped_column(String(64), index=True)
+    spec: Mapped[dict] = mapped_column(JSONType, nullable=False)
+    spec_hash: Mapped[str] = mapped_column(String(16), nullable=False)
+    cost_model: Mapped[dict] = mapped_column(JSONType, nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    universe: Mapped[str] = mapped_column(String(32), nullable=False)
+    benchmark: Mapped[str | None] = mapped_column(String(32))
+    dataset_fingerprint: Mapped[dict | None] = mapped_column(JSONType)
+    code_version: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    metrics: Mapped[dict | None] = mapped_column(JSONType)
+    benchmark_metrics: Mapped[dict | None] = mapped_column(JSONType)
+    data_quality: Mapped[dict | None] = mapped_column(JSONType)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BacktestNav(Base):
+    __tablename__ = "backtest_nav"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("backtest_runs.id", ondelete="CASCADE"), primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    nav: Mapped[float] = mapped_column(Float, nullable=False)
+    benchmark_nav: Mapped[float | None] = mapped_column(Float)
+    cash_weight: Mapped[float | None] = mapped_column(Float)
+    n_holdings: Mapped[int | None] = mapped_column(Integer)
+    turnover: Mapped[float | None] = mapped_column(Float)
+    cost: Mapped[float | None] = mapped_column(Float)
+
+
+class BacktestHolding(Base):
+    __tablename__ = "backtest_holdings"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("backtest_runs.id", ondelete="CASCADE"), primary_key=True)
+    rebalance_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    target_weight: Mapped[float] = mapped_column(Float, nullable=False)
+    score: Mapped[float | None] = mapped_column(Float)
+    rank: Mapped[int | None] = mapped_column(Integer)
+    sector: Mapped[str | None] = mapped_column(String(128))
+
+
+class BacktestTrade(Base):
+    __tablename__ = "backtest_trades"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("backtest_runs.id", ondelete="CASCADE"), index=True,
+                                        nullable=False)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False)
+    instrument_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)  # buy | sell
+    weight_before: Mapped[float] = mapped_column(Float, nullable=False)
+    weight_after: Mapped[float] = mapped_column(Float, nullable=False)
+    trade_value: Mapped[float] = mapped_column(Float, nullable=False)
+    cost: Mapped[float] = mapped_column(Float, nullable=False)
+    reason: Mapped[str] = mapped_column(String(24), nullable=False)  # rebalance | delisted
+
+
+class ResearchRun(Base):
+    __tablename__ = "research_runs"
+    __table_args__ = (Index("ix_research_kind_created", "kind", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)  # factor_ic | walk_forward | ...
+    params: Mapped[dict] = mapped_column(JSONType, nullable=False)
+    results: Mapped[dict | None] = mapped_column(JSONType)
+    data_quality: Mapped[dict | None] = mapped_column(JSONType)
+    code_version: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = _now()
+
+
 # ------------------------------------------------------------------ system
 
 

@@ -1,0 +1,5 @@
+name: growth_only
+priority: 4
+description: Growth sub-score only (revenue/profit CAGR, EPS and OCF growth).
+signal: {type: subscore, column: growth}
+rebalance: M

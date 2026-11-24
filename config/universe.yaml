@@ -10,6 +10,7 @@ index_files:
   NIFTY_100: ind_nifty100list.csv
   NIFTY_200: ind_nifty200list.csv
   NIFTY_500: ind_nifty500list.csv
+  NIFTY_TOTAL_MARKET: ind_niftytotalmarket_list.csv   # ~750 stocks; used to extend sector coverage
 
 # yfinance tickers for benchmark index history.
 benchmark_tickers:
@@ -17,3 +18,15 @@ benchmark_tickers:
   NIFTY_500: "^CRSLDX"
 
 backfill_years: 10
+
+# Survivorship-free historical universe for backtests (Phase 4). True historical Nifty 500
+# membership is not freely available; this is a liquidity-ranked proxy that includes
+# stocks which later delisted.
+historical_universe:
+  code: LIQUID_500
+  size: 500          # top-N by median traded value
+  window: 126        # sessions for the median traded value
+  min_history: 252   # sessions of price history required
+
+# Extra index lists synced only to extend NSE sector classification coverage.
+sector_sources: [NIFTY_TOTAL_MARKET]

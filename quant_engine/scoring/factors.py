@@ -66,15 +66,66 @@ def compute_factor_matrix(universe: pd.DataFrame, prices: pd.DataFrame, benchmar
     bench = benchmark.sort_index()
     bench = bench[bench.index <= as_of]
 
-    if not prices.empty:
-        prices = prices.assign(date=pd.to_datetime(prices["date"]))
-    price_g, fund_g, act_g = _groups(prices), _groups(fundamentals), _groups(actions)
+    groups = PreparedData.build(prices, fundamentals, actions)
+    return compute_factor_matrix_prepared(universe, groups, bench, as_of, risk_free)
 
+
+LOOKBACK_ROWS = 400  # sessions per instrument fed to the snapshot functions (>= 253 needed)
+
+
+class PreparedData:
+    """Per-instrument frames indexed once, then sliced point-in-time for many dates."""
+
+    def __init__(self, prices: dict, fundamentals: dict, actions: dict):
+        self.prices, self.fundamentals, self.actions = prices, fundamentals, actions
+
+    @classmethod
+    def build(cls, prices: pd.DataFrame, fundamentals: pd.DataFrame | None,
+              actions: pd.DataFrame | None) -> PreparedData:
+        price_g = {}
+        if prices is not None and not prices.empty:
+            p = prices.assign(date=pd.to_datetime(prices["date"]))
+            for iid, g in p.groupby("instrument_id", sort=False):
+                price_g[iid] = g.drop(columns=["instrument_id"]).set_index("date").sort_index()
+        fund_g = {}
+        if fundamentals is not None and not fundamentals.empty:
+            f = fundamentals.assign(published_date=pd.to_datetime(fundamentals["published_date"]))
+            fund_g = dict(_groups(f))
+        act_g = {}
+        if actions is not None and not actions.empty:
+            a = actions.assign(ex_date=pd.to_datetime(actions["ex_date"]))
+            act_g = dict(_groups(a))
+        return cls(price_g, fund_g, act_g)
+
+    def slice(self, iid, as_of: pd.Timestamp, lookback_rows: int = LOOKBACK_ROWS):
+        """(ohlcv, statements, actions, full_history_length) using only data available on as_of."""
+        p = self.prices.get(iid)
+        n_hist = 0
+        if p is not None:
+            p = p.loc[:as_of]
+            n_hist = len(p)
+            p = p.iloc[-lookback_rows:] if n_hist else None
+        f = self.fundamentals.get(iid)
+        if f is not None:
+            f = f[f["published_date"] <= as_of]
+        a = self.actions.get(iid)
+        if a is not None:
+            a = a[a["ex_date"] <= as_of]
+        return p, f, a, n_hist
+
+
+def compute_factor_matrix_prepared(universe: pd.DataFrame, data: PreparedData, benchmark: pd.Series, as_of,
+                                   risk_free: float = 0.065) -> pd.DataFrame:
+    """Same as compute_factor_matrix, over pre-indexed data (used for historical snapshots)."""
+    as_of = to_ts(as_of)
+    bench = benchmark.sort_index()
+    bench = bench[bench.index <= as_of]
     rows = []
     for iid in universe["instrument_id"]:
-        p = price_g.get(iid)
-        ohlcv = p.drop(columns=["instrument_id"]).set_index("date") if p is not None else None
-        row = instrument_factors(ohlcv, fund_g.get(iid), act_g.get(iid), bench, as_of, risk_free)
+        ohlcv, statements, actions, n_hist = data.slice(iid, as_of)
+        row = instrument_factors(ohlcv, statements, actions, bench, as_of, risk_free)
+        if n_hist:
+            row["history_days"] = float(n_hist)
         row["instrument_id"] = iid
         rows.append(row)
 

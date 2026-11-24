@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     request_delay_seconds: float = 0.5
     raw_data_dir: Path = PROJECT_ROOT / "data" / "raw"
     config_dir: Path = PROJECT_ROOT / "config"
+    snapshot_dir: Path = PROJECT_ROOT / "data" / "snapshots"
+    cache_dir: Path = PROJECT_ROOT / "data" / "cache"
 
     risk_free_rate: float = 0.065
 

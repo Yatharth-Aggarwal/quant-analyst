@@ -2,7 +2,7 @@
 
 Raw prices are stored untouched. An adjustment factor applies to every raw price dated
 strictly BEFORE the action's ex-date:
-  * split / bonus (kind='price'):   factor = 1 / ratio           (2.0 ratio -> halve old prices)
+  * split / bonus / demerger (kind='price'): factor = 1 / ratio  (2.0 ratio -> halve old prices)
   * dividend      (kind='dividend'): factor = 1 - dividend / prior raw close (total-return series)
 """
 
@@ -23,7 +23,7 @@ def compute_adjustment_factors(actions: pd.DataFrame, raw_prices: pd.DataFrame) 
     acts["ex_date"] = pd.to_datetime(acts["ex_date"])
     rows = []
 
-    price_acts = acts[acts["action_type"].isin(["split", "bonus"]) & (acts["ratio"] > 0)]
+    price_acts = acts[acts["action_type"].isin(["split", "bonus", "demerger"]) & (acts["ratio"] > 0)]
     for (iid, ex), g in price_acts.groupby(["instrument_id", "ex_date"]):
         rows.append((iid, ex, "price", float(np.prod(1.0 / g["ratio"].astype(float)))))
 

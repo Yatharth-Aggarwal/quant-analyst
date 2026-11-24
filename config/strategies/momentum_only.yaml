@@ -1,0 +1,5 @@
+name: momentum_only
+priority: 3
+description: Momentum sub-score only (12-1, risk-adjusted, market- and sector-relative).
+signal: {type: subscore, column: momentum}
+rebalance: M

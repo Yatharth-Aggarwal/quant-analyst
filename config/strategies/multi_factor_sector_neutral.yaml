@@ -1,0 +1,5 @@
+name: multi_factor_sector_neutral
+priority: 9
+description: Composite score ranked within each sector (tests whether sector concentration drives results).
+signal: {type: subscore, column: overall, sector_neutral: true}
+rebalance: M

@@ -18,7 +18,9 @@ router = APIRouter(prefix="/quant", tags=["quant"])
 
 
 def _run_or_404(session: Session, model: str, as_of: date | None, universe: str | None = None):
-    run = score_repo.latest_run(session, model, as_of, universe)
+    from workers.jobs.common import default_index
+
+    run = score_repo.latest_run(session, model, as_of, universe or default_index())
     if run is None:
         raise not_found(f"successful scoring run for {model} on/before {as_of or 'today'}")
     return run
@@ -81,8 +83,10 @@ def stock_score(symbol: str, model: str = "multi_factor_v1", as_of: date | None 
 
 @router.get("/{symbol}/score/history")
 def stock_score_history(symbol: str, model: str = "multi_factor_v1", limit: int = Query(250, le=2000),
+                        universe: str | None = Query(None, description="NIFTY_500 (nightly) or LIQUID_500 "
+                                                                       "(historical snapshots); default both"),
                         session: Session = Depends(get_session)):
     inst = instrument_or_404(session, symbol)
-    history = score_repo.score_history(session, inst.id, model, limit)
+    history = score_repo.score_history(session, inst.id, model, limit, universe)
     return envelope({"symbol": inst.nse_symbol, "history": history}, model_version=model,
                     as_of=history[0]["as_of_date"] if history else None, count=len(history))

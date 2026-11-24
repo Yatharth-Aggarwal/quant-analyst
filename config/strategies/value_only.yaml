@@ -1,0 +1,5 @@
+name: value_only
+priority: 5
+description: Valuation sub-score only (P/E, P/B, EV/EBITDA, P/S, FCF yield).
+signal: {type: subscore, column: valuation}
+rebalance: M
