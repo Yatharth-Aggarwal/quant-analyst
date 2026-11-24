@@ -1,0 +1,19 @@
+# Research universe definition (doc §3.1: start with a defined universe of liquid stocks).
+index_code: NIFTY_500
+benchmark_index: NIFTY_50        # beta, relative strength, regime
+breadth_index: NIFTY_500
+
+# Supported index constituent files (NSE archives).
+index_files:
+  NIFTY_50: ind_nifty50list.csv
+  NIFTY_NEXT_50: ind_niftynext50list.csv
+  NIFTY_100: ind_nifty100list.csv
+  NIFTY_200: ind_nifty200list.csv
+  NIFTY_500: ind_nifty500list.csv
+
+# yfinance tickers for benchmark index history.
+benchmark_tickers:
+  NIFTY_50: "^NSEI"
+  NIFTY_500: "^CRSLDX"
+
+backfill_years: 10

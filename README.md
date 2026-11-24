@@ -1,0 +1,134 @@
+# Quant Analyst – Indian Equity Intelligence Platform
+
+An independent research platform for NSE equities. It owns its own data pipeline, factor models, scoring and ranking, and uses external services only for raw data.
+
+This repository implements **Phases 1–2** of the platform roadmap:
+
+- **Data engine:**
+  - NSE instrument master and Nifty 500 membership snapshots
+  - Raw end-of-day prices (NSE bhavcopy, plus yfinance for backfill)
+  - Corporate actions and adjustment factors
+  - Quarterly and annual fundamentals
+  - Data-quality validation and freshness tracking, all point-in-time
+- **Quant engine:** fundamental, valuation, technical, momentum, risk and regime factors; industry-relative normalisation; the composite **Quant Score (0–100)**; ranking; versioned score snapshots.
+- **API:** FastAPI endpoints for search, stock research, scores and score history, a multi-factor screener, market overview and system freshness.
+
+Not yet built: the frontend (Phase 3), backtesting (Phase 4), ML (Phase 5) and the AI analyst (Phase 6).
+
+> Research and analytics only. No order execution. Outputs are quantitative research, not investment advice.
+
+## Layout
+
+```
+apps/api/            FastAPI app (routers call repositories + quant_engine; no maths in routers)
+quant_engine/        Pure pandas factor / scoring / ranking library: no DB, no HTTP
+  technicals/ momentum/ risk/ fundamentals/ valuation/ regime/ scoring/ ranking/
+data_engine/         Providers (NSE archives, bhavcopy, yfinance), ingestion, CA adjustment, validation
+database/            SQLAlchemy models, Alembic migrations (TimescaleDB hypertables), repositories
+workers/             `qa` CLI + Celery tasks/beat schedule; jobs are plain functions
+config/              universe.yaml, scoring/multi_factor_v1.yaml (versioned model definition)
+docs/quant_methodology/scoring.md   Every factor, weight, rule and known limitation
+tests/               unit/ model_validation/ (look-ahead guards) integration/ (real Postgres)
+```
+
+## Quick start (Windows / PowerShell or Git Bash)
+
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -e ".[dev]"
+cp .env.example .env                 # set API_KEY
+
+docker compose up -d db redis        # TimescaleDB on localhost:5434, Redis on 6379
+.venv/Scripts/qa db-upgrade          # migrations: tables, hypertables, adjusted_daily_prices view
+
+.venv/Scripts/qa sync-universe                       # NSE equity list + Nifty 500 snapshot
+.venv/Scripts/qa backfill-prices --years 10          # prices + corporate actions + factors + validation
+.venv/Scripts/qa ingest-fundamentals --no-actions    # statements + profile (~20 min for 500 names)
+.venv/Scripts/qa ingest-actions                      # re-run splits/dividends + adjustment factors alone
+.venv/Scripts/qa daily-eod --catch-up-days 5         # NSE bhavcopy (authoritative raw EOD)
+.venv/Scripts/qa score                               # versioned Quant Score snapshot
+.venv/Scripts/qa coverage                            # what's loaded + freshness
+
+.venv/Scripts/uvicorn apps.api.main:app --port 8001  # docs at http://localhost:8001/docs
+```
+
+The database is published on host port **5434** and the API runs on **8001**, because 5432, 5433 and 8000 were already in use on the development machine. Change them in `docker-compose.yml` and `.env` if you like.
+
+For a quick smoke run, add `-s RELIANCE -s TCS -s HDFCBANK -s INFY -s ITC` to `backfill-prices` and `ingest-fundamentals`.
+
+### Scheduling
+
+```bash
+docker compose --profile workers up -d --build    # Celery worker + beat (Asia/Kolkata)
+```
+
+| Schedule | Task |
+|---|---|
+| Mon–Fri 19:00 | `daily_eod` (bhavcopy, benchmarks, validation), then `compute_scores` |
+| Saturday 09:00 | fundamentals, corporate actions, adjustment factors |
+| Sunday 08:00 | universe sync (equity list + index snapshot) |
+
+## API
+
+Every request needs the header `X-API-Key: <API_KEY>`. Every response has this shape:
+
+```json
+{"data": ..., "meta": {"as_of": "...", "model_version": "...", "data_freshness": {...}, "unavailable_metrics": [...]}}
+```
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/v1/stocks?q=` | search by symbol / name / ISIN |
+| GET | `/api/v1/stocks/{symbol}` | profile, latest price, latest score, index memberships |
+| GET | `/api/v1/stocks/{symbol}/prices?start&end&adjusted` | OHLCV (adjusted or raw) |
+| GET | `/api/v1/stocks/{symbol}/fundamentals?period_type=A\|Q&as_of` | point-in-time statements, ratios, valuation |
+| GET | `/api/v1/stocks/{symbol}/technicals?as_of` | indicator snapshot + series |
+| GET | `/api/v1/stocks/{symbol}/risk?as_of` | risk + momentum metrics |
+| GET | `/api/v1/quant/{symbol}/score?as_of` | Quant Score with per-factor breakdown |
+| GET | `/api/v1/quant/{symbol}/score/history` | score snapshots over time |
+| GET | `/api/v1/quant/rankings?sector` | top-ranked stocks |
+| POST | `/api/v1/screener/run` | multi-factor screener |
+| GET | `/api/v1/screener/filters` | available filters and units |
+| GET | `/api/v1/market/overview` | Nifty levels, regime, breadth, sector performance |
+| GET | `/api/v1/system/freshness`, `/ingestion-runs`, `/data-quality` | pipeline status |
+
+Screener example. Units: market cap in ₹ crore, ratios and growth in percent; `min_revenue_growth` uses 3-year revenue CAGR.
+
+```bash
+curl -X POST localhost:8001/api/v1/screener/run -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" -d '{
+  "universe": "NIFTY_500",
+  "filters": {"min_market_cap": 1000, "min_roe": 15, "min_revenue_growth": 10, "max_debt_to_equity": 1},
+  "ranking": {"model": "multi_factor_v1", "sort": "descending"}
+}'
+```
+
+## Tests
+
+```bash
+.venv/Scripts/pytest tests/unit tests/model_validation   # no DB needed
+.venv/Scripts/pytest tests/integration                   # needs `docker compose up -d db`; uses the quant_test DB
+```
+
+The `model_validation` tests guard against look-ahead. Results published on 15 Aug must not affect a 10 Aug score, and poisoned future prices must not change any factor.
+
+## Data sources and limitations (v1)
+
+| Data | Source | Notes |
+|---|---|---|
+| Instrument master, index lists | NSE archives (`EQUITY_L.csv`, `ind_nifty500list.csv`) | ISIN-keyed; internal permanent `instrument_id` |
+| Daily EOD prices | NSE CM bhavcopy (UDiFF since 2024-07-08, legacy before) | Authoritative raw prices; overwrites other sources |
+| Historical backfill | yfinance | Yahoo closes are split-adjusted, so they are **converted back to raw** before storage, then reconciled against the bhavcopy |
+| Corporate actions | yfinance | Yahoo reports bonuses as splits |
+| Fundamentals | yfinance | About 4–5 years. **Publication dates are estimated** (period end + 45 days quarterly / + 60 days annual) and flagged `pit_quality='estimated'` |
+| Benchmarks | yfinance `^NSEI`, `^CRSLDX` | Also used as the trading-session calendar |
+
+- Providers implement `data_engine/providers/base.py`. A licensed vendor, or an NSE XBRL filings provider for true filing dates, can be swapped in without touching the engine.
+- **Survivorship bias:** index membership history begins with the first `sync-universe` snapshot. Earlier scoring dates fall back to the earliest snapshot and the run records `survivorship_fallback: true`.
+- **Licensing:** NSE archive files and Yahoo data are used here for internal research and development. Review data licensing before any commercial display or redistribution. Have securities-law counsel review the product (SEBI Research Analyst rules) before offering any recommendations.
+
+## Next phases
+
+3. Next.js research dashboard and screener UI.
+4. Backtesting / strategy lab, which validates or replaces these weights: walk-forward, costs, slippage, survivorship-free universe.
+5. ML ranking models.
+6. AI analyst over the deterministic quant tools.
