@@ -176,6 +176,10 @@ class ResearchContext:
         if uses_fundamentals and est_share:
             reasons.append(f"fundamental publication dates are ESTIMATED for {est_share:.0%} of statements "
                            "(period end + 45/60 days), not verified filing timestamps")
+        if uses_fundamentals:
+            reasons.append("fundamental signals exist only for currently listed companies (yfinance has no "
+                           "data for delisted stocks; ~77% universe coverage), so survivorship bias remains for "
+                           "fundamental strategies")
         if uses_fundamentals and len(fyears) < 3:
             reasons.append(f"fundamental sample covers only {len(fyears)} calendar year(s) with >=50% coverage")
         btype = self.market.benchmark_types.get(benchmark or "", None)
