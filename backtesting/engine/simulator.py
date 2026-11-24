@@ -36,6 +36,15 @@ class MarketData:
     def __post_init__(self):
         self.returns = self.tr.ffill().pct_change(fill_method=None)
         self.last_valid = self.tr.apply(lambda c: c.last_valid_index())
+        # positional arrays for the simulator's hot path (label lookups on wide frames are slow)
+        self.ret_np = np.nan_to_num(self.returns.to_numpy(dtype=float), nan=0.0)
+        self.traded_np = self.tr.notna().to_numpy()
+        self.col_pos = {c: j for j, c in enumerate(self.tr.columns)}
+        self.row_pos = {t: i for i, t in enumerate(self.tr.index)}
+        self.last_valid_map = {k: v for k, v in self.last_valid.items() if pd.notna(v)}
+
+    def cols(self, ids) -> np.ndarray:
+        return np.fromiter((self.col_pos[i] for i in ids), dtype=np.int64, count=len(ids))
 
     @property
     def sessions(self) -> pd.DatetimeIndex:
@@ -81,7 +90,16 @@ def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model
 
     weights = pd.Series(dtype=float)
     nav = capital
-    rets = market.returns
+    adv_np, vol_np = market.adv20.to_numpy(), market.vol.to_numpy()
+    same_shape = market.adv20.index.equals(market.tr.index) and market.adv20.columns.equals(market.tr.columns)
+
+    def row_series(arr, frame, t):
+        i = market.row_pos.get(t)
+        if i is None:
+            return pd.Series(dtype=float)
+        if same_shape:
+            return pd.Series(arr[i], index=frame.columns)
+        return frame.loc[t] if t in frame.index else pd.Series(dtype=float)
     navs, cash_w, n_hold = {}, {}, {}
     turnover, costs = {}, {}
     trades, holdings, stints_closed = [], [], []
@@ -97,17 +115,20 @@ def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model
     for t in sessions:
         # 1) mark to market
         if not weights.empty:
-            r = rets.loc[t, weights.index].fillna(0.0)
-            contrib = weights * r
+            ids = weights.index
+            w = weights.to_numpy()
+            r = market.ret_np[market.row_pos[t], market.cols(ids)]
+            contrib = w * r
             port_r = float(contrib.sum())
-            for iid, pnl in (contrib * nav).items():
-                if iid in open_stints:
-                    open_stints[iid]["pnl"] += pnl
+            for iid, pnl in zip(ids, contrib * nav, strict=True):
+                st = open_stints.get(iid)
+                if st is not None:
+                    st["pnl"] += pnl
             nav *= 1 + port_r
-            weights = weights * (1 + r) / (1 + port_r)
+            weights = pd.Series(w * (1 + r) / (1 + port_r), index=ids)
 
             # 2) delistings: series ended before t -> sold at last price
-            ended = [i for i in weights.index if pd.notna(market.last_valid.get(i)) and market.last_valid[i] < t]
+            ended = [i for i in ids if i in market.last_valid_map and market.last_valid_map[i] < t]
             for iid in ended:
                 value = weights[iid] * nav
                 c = cost_model.trade_cost("sell", value)
@@ -124,21 +145,19 @@ def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model
             snap = panel[s]
             elig = snap[snap["eligible"].fillna(False).astype(bool)] if "eligible" in snap else snap
             # must be tradable today (price exists)
-            elig = elig[elig.index.isin(market.tr.columns)]
-            elig = elig[market.tr.loc[t, elig.index].notna().values]
+            elig = elig[elig.index.isin(market.col_pos.keys())]
+            elig = elig[market.traded_np[market.row_pos[t], market.cols(elig.index)]]
             scores = score_fn(elig, spec, s) if score_fn else strategy_scores(elig, spec)
+            adv_t, vol_t = row_series(adv_np, market.adv20, s), row_series(vol_np, market.vol, s)
             tgt, diag = target_weights(scores, weights.index, spec.portfolio,
                                        elig["sector"] if "sector" in elig else market.sectors,
-                                       market.vol.loc[s].reindex(scores.index) if s in market.vol.index else None,
-                                       market.adv20.loc[s] if s in market.adv20.index else None, nav,
-                                       cost_model.max_participation)
+                                       vol_t.reindex(scores.index) if len(vol_t) else None,
+                                       adv_t if len(adv_t) else None, nav, cost_model.max_participation)
             all_ids = weights.index.union(tgt.index)
             before = weights.reindex(all_ids).fillna(0.0)
             after = tgt.reindex(all_ids).fillna(0.0)
             delta = after - before
             total_cost = 0.0
-            adv_t = market.adv20.loc[s] if s in market.adv20.index else pd.Series(dtype=float)
-            vol_t = market.vol.loc[s] if s in market.vol.index else pd.Series(dtype=float)
             for iid, d in delta.items():
                 if abs(d) < 1e-9:
                     continue

@@ -73,3 +73,14 @@ def upsert(session: Session, model, rows: Iterable[dict], conflict_cols: Sequenc
         # multi-row upserts may not report a rowcount; fall back to rows submitted
         total += rc if rc is not None and rc >= 0 else len(rows[i:i + chunk])
     return total
+
+
+def copy_rows(session: Session, table: str, columns: Sequence[str], rows: Iterable[Sequence]) -> int:
+    """Fast bulk load via PostgreSQL COPY (psycopg 3). Values must already be DB-ready."""
+    conn = session.connection().connection  # DBAPI connection within the session's transaction
+    n = 0
+    with conn.cursor() as cur, cur.copy(f"COPY {table} ({', '.join(columns)}) FROM STDIN") as cp:
+        for row in rows:
+            cp.write_row(row)
+            n += 1
+    return n

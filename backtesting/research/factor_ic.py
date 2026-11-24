@@ -124,12 +124,23 @@ def quantile_returns(panel: dict, fwd: pd.DataFrame, column: str, q: int = 5, hi
 
 def subscore_correlation(panel: dict, columns: list[str]) -> pd.DataFrame:
     mats = []
+    cols_all = [c for c in columns]
     for snap in panel.values():
         s = snap[snap["eligible"].fillna(False).astype(bool)] if "eligible" in snap else snap
-        cols = [c for c in columns if c in s]
+        cols = [c for c in cols_all if c in s]
         if len(s) > 30 and cols:
-            mats.append(s[cols].rank().corr())
-    return sum(mats) / len(mats) if mats else pd.DataFrame()
+            mats.append(s[cols].rank().corr(min_periods=30).reindex(index=cols_all, columns=cols_all).values)
+    if not mats:
+        return pd.DataFrame()
+    import numpy as np
+
+    with np.errstate(all="ignore"):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", category=RuntimeWarning)
+            avg = np.nanmean(np.stack(mats), axis=0)
+    return pd.DataFrame(avg, index=cols_all, columns=cols_all)
 
 
 def drop_one_attribution(panel: dict, fwd: pd.DataFrame, subscores: list[str], weights=None,

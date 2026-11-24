@@ -115,7 +115,7 @@ class ResearchContext:
         sectors = inst_repo.instruments_frame(s).set_index("instrument_id")["sector"]
         benches, types = {}, {}
         for code, kind in BENCHMARK_PREFERENCE:
-            b = price_repo.load_benchmark(s, code, start, end)
+            b = price_repo.load_benchmark(s, code, start - timedelta(days=800), end)
             if not b.empty:
                 benches[code], types[code] = b, kind
         return MarketData(tr=tr, adv20=adv20, vol=vol, sectors=sectors, benchmarks=benches, benchmark_types=types)
@@ -142,8 +142,14 @@ class ResearchContext:
             if spec.signal.type == "composite" and spec.signal.weights == "walk_forward":
                 out[d] = 1.0
                 continue
-            out[d] = len(strategy_scores(elig, spec)) / len(elig) if spec.signal.type != "filter_only" or \
-                not spec.filters else float(elig["quality"].notna().mean())
+            if spec.signal.type == "filter_only" and spec.filters:
+                from quant_engine.ranking import FILTERS
+
+                fields = [FILTERS[f].field for f in spec.filters if f in FILTERS]
+                present = [f for f in fields if f in elig]
+                out[d] = float(elig[present].notna().all(axis=1).mean()) if len(present) == len(fields) else 0.0
+            else:
+                out[d] = len(strategy_scores(elig, spec)) / len(elig)
         return pd.Series(out)
 
     def effective_start(self, spec: StrategySpec, min_share: float = 0.5) -> pd.Timestamp | None:
@@ -296,8 +302,14 @@ def run_grid(strategies: list[str] | None = None, rebalances=("W", "M", "Q"), to
     return {"experiment": experiment, "rows": rows}
 
 
-FUNDAMENTAL_WINDOW_ANCHORS = ["multi_factor_v1", "quality_only", "value_only", "equal_weight_factors",
-                              "multi_factor_sector_neutral"]
+FUNDAMENTAL_WINDOW_ANCHORS = ["quality_only", "value_only"]
+
+
+def fundamental_window_start(ctx: ResearchContext) -> pd.Timestamp:
+    """First snapshot where quality AND valuation sub-scores cover >= 50% of the universe."""
+    anchors = [ctx.effective_start(load_strategy(n)) for n in FUNDAMENTAL_WINDOW_ANCHORS]
+    anchors = [a for a in anchors if a is not None]
+    return max(anchors) if anchors else ctx.dates[0]
 
 
 def headline_comparison(rebalance: str = "M", top_n: int = 20, weighting: str = "equal",
@@ -310,8 +322,7 @@ def headline_comparison(rebalance: str = "M", top_n: int = 20, weighting: str = 
     ctx = get_context()
     experiment = experiment or f"headline_{date.today():%Y%m%d}"
     specs = [s for s in list_strategies() if s.signal.weights != "walk_forward"]
-    anchors = [ctx.effective_start(load_strategy(n)) for n in FUNDAMENTAL_WINDOW_ANCHORS]
-    fund_start = max(a for a in anchors if a is not None)
+    fund_start = fundamental_window_start(ctx)
     windows = {"long": None, "fundamental": fund_start}
     out = {"experiment": experiment, "config": {"rebalance": rebalance, "top_n": top_n, "weighting": weighting},
            "windows": {k: (v.date().isoformat() if v is not None else "full") for k, v in windows.items()},
@@ -416,10 +427,14 @@ def walk_forward(variant: str = "price_only", train_months: int | None = None, t
     else:
         subs = list(SUBSCORES)
         train_months, test_months = train_months or 12, test_months or 6
-        start = ctx.effective_start(load_strategy("multi_factor_v1")) or ctx.dates[0]
+        # the full model only exists once fundamental sub-scores do
+        start = fundamental_window_start(ctx)
     dates = [d for d in rebalance_signal_dates(ctx.dates, "M") if d >= start]
-    fwd = fic.forward_returns(ctx.market.tr, dates, horizon)
-    ic = fic.rank_ic({d: ctx.panel[d] for d in dates}, fwd, subs)
+    # weight estimation uses every weekly snapshot in the train window (more observations);
+    # the leakage guard still drops any date whose forward window reaches the test period
+    ic_dates = [d for d in ctx.dates if d >= start]
+    fwd = fic.forward_returns(ctx.market.tr, ic_dates, horizon)
+    ic = fic.rank_ic({d: ctx.panel[d] for d in ic_dates}, fwd, subs)
     windows = wf.make_windows(dates, train_months=train_months, test_months=test_months, start=start)
     if not windows:
         raise ValueError(f"not enough history for {train_months}m train / {test_months}m test windows")

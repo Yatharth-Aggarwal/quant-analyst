@@ -10,7 +10,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from database.models import FactorValue, Instrument, MarketRegime, QuantScore, ScoringRun
-from database.repositories.common import clean_value, to_jsonable, upsert
+from database.repositories.common import clean_value, copy_rows, to_jsonable, upsert
 
 SCORE_COLS = ["quality", "growth", "momentum", "technical", "valuation", "risk", "overall"]
 
@@ -35,14 +35,11 @@ def finish_run(session: Session, run_id: str, status: str, n_instruments: int | 
 
 def save_results(session: Session, run_id: str, as_of: date, model_version: str,
                  scores: pd.DataFrame, factor_values: pd.DataFrame) -> None:
-    fv_rows = [
-        {"run_id": run_id, "instrument_id": int(r.instrument_id), "factor": r.factor,
-         "raw": clean_value(r.raw), "winsorized": clean_value(r.winsorized),
-         "normalized": clean_value(r.normalized), "flag": r.flag}
-        for r in factor_values.itertuples(index=False)
-    ]
-    for i in range(0, len(fv_rows), 5000):
-        session.execute(insert(FactorValue), fv_rows[i:i + 5000])
+    session.flush()  # the scoring_runs row must exist before COPY references it
+    copy_rows(session, FactorValue.__tablename__,
+              ["run_id", "instrument_id", "factor", "raw", "winsorized", "normalized", "flag"],
+              ((run_id, int(r.instrument_id), r.factor, clean_value(r.raw), clean_value(r.winsorized),
+                clean_value(r.normalized), r.flag) for r in factor_values.itertuples(index=False)))
 
     score_rows = []
     for iid, r in scores.iterrows():

@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pandas as pd
-from sqlalchemy import func, insert, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from database.models import (
@@ -18,7 +18,7 @@ from database.models import (
     DailyPrice,
     ResearchRun,
 )
-from database.repositories.common import clean_value, to_jsonable
+from database.repositories.common import clean_value, copy_rows, to_jsonable
 
 
 def save_backtest(session: Session, *, result, metrics: dict, benchmark_metrics: dict | None, cost_model: dict,
@@ -59,9 +59,15 @@ def save_backtest(session: Session, *, result, metrics: dict, benchmark_metrics:
     return run_id
 
 
-def _bulk(session: Session, model, rows: list[dict], chunk: int = 5000) -> None:
-    for i in range(0, len(rows), chunk):
-        session.execute(insert(model), rows[i:i + chunk])
+def _bulk(session: Session, model, rows: list[dict]) -> None:
+    if not rows:
+        return
+    import json as _json
+
+    cols = list(rows[0])
+    json_cols = {c.name for c in model.__table__.columns if c.type.__class__.__name__ in ("JSON", "JSONB")}
+    copy_rows(session, model.__tablename__, cols,
+              ([_json.dumps(r[c]) if c in json_cols and r[c] is not None else r[c] for c in cols] for r in rows))
 
 
 def list_runs(session: Session, strategy: str | None = None, experiment: str | None = None,
