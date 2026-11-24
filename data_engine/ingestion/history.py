@@ -88,6 +88,35 @@ def backfill_bhavcopy(session: Session, provider, resolver: InstrumentResolver, 
     return stats
 
 
+def reconcile_orphan_sessions(session: Session, provider, resolver: InstrumentResolver, handle: RunHandle,
+                              min_rows: int = 50) -> dict:
+    """Sessions that only have yfinance rows (weekend Muhurat / Budget-day sessions, or days NSE has no
+    file for): load the official bhavcopy if it exists, otherwise drop the yfinance rows so sources
+    are never mixed within a session."""
+    dates = session.execute(text("""
+        SELECT trade_date FROM daily_prices GROUP BY trade_date
+        HAVING sum(CASE WHEN source = 'yfinance' THEN 1 ELSE 0 END) >= :n
+           AND sum(CASE WHEN source = 'nse_bhavcopy' THEN 1 ELSE 0 END) < :m
+    """), {"n": min_rows, "m": MIN_ROWS_LOADED}).scalars().all()
+    out = {"loaded": [], "dropped": []}
+    for d in dates:
+        try:
+            df = provider.fetch_day(d)
+        except (NotAvailable, ProviderError, ValueError):
+            df = None
+        if df is not None and len(df) >= MIN_ROWS_LOADED:
+            resolver.start_day(d)
+            df = df.assign(instrument_id=resolver.resolve_frame(df))
+            handle.add(price_repo.upsert_prices(session, df, provider.name))
+            persist_aliases(session, resolver)
+            out["loaded"].append(d.isoformat())
+        else:
+            out["dropped"].append(d.isoformat())
+        session.execute(text("DELETE FROM daily_prices WHERE trade_date = :d AND source = 'yfinance'"), {"d": d})
+        session.commit()
+    return out
+
+
 def drop_superseded_yfinance_rows(session: Session) -> int:
     """Remove yfinance rows on sessions for which an official bhavcopy exists."""
     res = session.execute(text("""
@@ -100,7 +129,8 @@ def drop_superseded_yfinance_rows(session: Session) -> int:
     return res.rowcount or 0
 
 
-def reinfer_gap_actions(session: Session, instrument_ids: list[int], batch: int = 200) -> int:
+def reinfer_gap_actions(session: Session, instrument_ids: list[int], batch: int = 200,
+                        issues_out: list | None = None) -> int:
     """Replace inferred split/demerger actions for these instruments from raw overnight gaps."""
     total = 0
     for i in range(0, len(instrument_ids), batch):
@@ -110,7 +140,9 @@ def reinfer_gap_actions(session: Session, instrument_ids: list[int], batch: int 
         known = price_repo.load_actions(session, ids)
         known = known[known["action_type"] != "dividend"]
         raw = price_repo.load_raw_prices(session, ids, None, None)
-        events = infer_gap_events(raw, known)
+        events, suspects = infer_gap_events(raw, known, return_suspects=True)
+        if issues_out is not None:
+            issues_out.extend(suspects)
         if not events.empty:
             total += price_repo.upsert_actions(session, events.drop(columns=["gap"]).assign(amount=None),
                                                "inferred_gap")

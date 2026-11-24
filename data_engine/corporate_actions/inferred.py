@@ -10,6 +10,14 @@ corporate action, whereas genuine crashes usually happen intraday.
       -> 'split' with that exact ratio
   * any other gap >= min_demerger_gap (price falls)
       -> 'demerger' with ratio = prev_close / open (value-preserving approximation)
+
+Guards against data noise:
+  * the open may differ from the exact ratio because the stock also moved overnight, so
+    standard ratios are matched within ``tolerance`` (5%) and the EXACT ratio is used
+  * gaps after a suspension longer than ``max_gap_days`` are real re-pricings, not actions
+  * stocks below ``min_price`` are ignored (a single INR 0.05 tick looks like a 1.5x "split")
+  * a gap reversed by an opposite gap within ``round_trip_days`` (product of ratios ~1) is a
+    suspected bad tick, not a corporate action: it is returned as a data-quality suspect instead
 """
 
 from __future__ import annotations
@@ -22,26 +30,50 @@ STANDARD_RATIOS = np.array([4 / 3, 1.5, 5 / 3, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 10.
 
 
 def infer_gap_events(raw: pd.DataFrame, known: pd.DataFrame | None = None, min_split_gap: float = 0.25,
-                     min_demerger_gap: float = 0.35, tolerance: float = 0.03,
-                     exclusion_days: int = 5) -> pd.DataFrame:
+                     min_demerger_gap: float = 0.35, tolerance: float = 0.05,
+                     exclusion_days: int = 5, min_price: float = 5.0, round_trip_days: int = 14,
+                     round_trip_tol: float = 0.08, max_gap_days: int = 30, return_suspects: bool = False):
     """raw: [instrument_id, date, open, close] RAW prices.
     known: existing actions [instrument_id, ex_date] (events near these are not re-inferred).
 
     Returns [instrument_id, ex_date, action_type, ratio, gap].
     """
     cols = ["instrument_id", "ex_date", "action_type", "ratio", "gap"]
+    empty = pd.DataFrame(columns=cols)
     if raw is None or raw.empty:
-        return pd.DataFrame(columns=cols)
+        return (empty, []) if return_suspects else empty
     px = raw[["instrument_id", "date", "open", "close"]].copy()
     px["date"] = pd.to_datetime(px["date"])
     px = px.sort_values(["instrument_id", "date"])
     px["prev_close"] = px.groupby("instrument_id")["close"].shift(1)
+    px["prev_date"] = px.groupby("instrument_id")["date"].shift(1)
     px = px.dropna(subset=["prev_close", "open"])
-    px = px[(px["prev_close"] > 0) & (px["open"] > 0)]
+    # a gap after a long suspension is a genuine re-pricing, not a corporate action
+    px = px[(px["date"] - px["prev_date"]).dt.days <= max_gap_days]
+    px = px[(px["prev_close"] >= min_price) & (px["open"] > 0)]
     px["ratio_price"] = px["open"] / px["prev_close"]
     cand = px[(px["ratio_price"] <= 1 - min_split_gap) | (px["ratio_price"] >= 1 / (1 - min_split_gap))]
     if cand.empty:
-        return pd.DataFrame(columns=cols)
+        return (empty, []) if return_suspects else empty
+
+    # Round trips: an up-gap and a down-gap that cancel within a few days are bad ticks.
+    suspects, bad = [], set()
+    cand = cand.reset_index(drop=True)
+    for iid, g in cand.groupby("instrument_id"):
+        items = list(g.itertuples())
+        for a in items:
+            for b in items:
+                if b.Index <= a.Index or (b.date - a.date).days > round_trip_days:
+                    continue
+                if abs(a.ratio_price * b.ratio_price - 1) <= round_trip_tol:
+                    bad.update({a.Index, b.Index})
+                    suspects.append({
+                        "instrument_id": int(iid), "trade_date": a.date.date(), "check_name": "bad_tick_suspect",
+                        "severity": "warning",
+                        "detail": {"first": a.date.date().isoformat(), "second": b.date.date().isoformat(),
+                                   "gap_first": round(float(a.ratio_price - 1), 4),
+                                   "gap_second": round(float(b.ratio_price - 1), 4)}})
+    cand = cand.drop(index=list(bad))
 
     known_by = {}
     if known is not None and not known.empty:
@@ -62,4 +94,5 @@ def infer_gap_events(raw: pd.DataFrame, known: pd.DataFrame | None = None, min_s
             rows.append((r.instrument_id, r.date.date(), "split", ratio, r.ratio_price - 1))
         elif r.ratio_price <= 1 - min_demerger_gap:
             rows.append((r.instrument_id, r.date.date(), "demerger", float(1.0 / r.ratio_price), r.ratio_price - 1))
-    return pd.DataFrame(rows, columns=cols)
+    events = pd.DataFrame(rows, columns=cols)
+    return (events, suspects) if return_suspects else events

@@ -2,7 +2,7 @@
 
 An independent research platform for NSE equities. It owns its own data pipeline, factor models, scoring and ranking, and uses external services only for raw data.
 
-This repository implements **Phases 1–2** of the platform roadmap:
+This repository implements **Phases 1–2** of the platform roadmap, plus the **Phase 4 strategy research framework** (in progress; see [docs/plans/phase-4-backtesting.md](docs/plans/phase-4-backtesting.md)):
 
 - **Data engine:**
   - NSE instrument master and Nifty 500 membership snapshots
@@ -13,7 +13,12 @@ This repository implements **Phases 1–2** of the platform roadmap:
 - **Quant engine:** fundamental, valuation, technical, momentum, risk and regime factors; industry-relative normalisation; the composite **Quant Score (0–100)**; ranking; versioned score snapshots.
 - **API:** FastAPI endpoints for search, stock research, scores and score history, a multi-factor screener, market overview and system freshness.
 
-Not yet built: the frontend (Phase 3), backtesting (Phase 4), ML (Phase 5) and the AI analyst (Phase 6).
+- **Strategy research (Phase 4):**
+  - Survivorship-free 10-year NSE history and point-in-time historical scores.
+  - Strategy backtests with Indian costs and slippage.
+  - Factor IC research and walk-forward validation, all reproducible and flagged for data quality.
+
+Not yet built: the frontend (Phase 3), ML (Phase 5) and the AI analyst (Phase 6).
 
 > Research and analytics only. No order execution. Outputs are quantitative research, not investment advice.
 
@@ -22,11 +27,12 @@ Not yet built: the frontend (Phase 3), backtesting (Phase 4), ML (Phase 5) and t
 ```
 apps/api/            FastAPI app (routers call repositories + quant_engine; no maths in routers)
 quant_engine/        Pure pandas factor / scoring / ranking library: no DB, no HTTP
+backtesting/         Pure strategy research framework: specs, portfolio, costs, simulator, metrics, research
   technicals/ momentum/ risk/ fundamentals/ valuation/ regime/ scoring/ ranking/
 data_engine/         Providers (NSE archives, bhavcopy, yfinance), ingestion, CA adjustment, validation
 database/            SQLAlchemy models, Alembic migrations (TimescaleDB hypertables), repositories
 workers/             `qa` CLI + Celery tasks/beat schedule; jobs are plain functions
-config/              universe.yaml, scoring/multi_factor_v1.yaml (versioned model definition)
+config/              universe.yaml, scoring/*.yaml (model), strategies/*.yaml, costs/*.yaml (all versioned)
 docs/roadmap.md                     Full platform plan (from the roadmap doc) + phase status
 docs/plans/                         Per-phase implementation plans (approved plan + as-built notes)
 docs/quant_methodology/scoring.md   Every factor, weight, rule and known limitation
@@ -57,6 +63,22 @@ docker compose up -d db redis        # TimescaleDB on localhost:5434, Redis on 6
 The database is published on host port **5434** and the API runs on **8001**, because 5432, 5433 and 8000 were already in use on the development machine. Change them in `docker-compose.yml` and `.env` if you like.
 
 For a quick smoke run, add `-s RELIANCE -s TCS -s HDFCBANK -s INFY -s ITC` to `backfill-prices` and `ingest-fundamentals`.
+
+### Strategy research (Phase 4)
+
+```bash
+.venv/Scripts/qa backfill-bhavcopy --years 10        # every NSE stock, every session (~2h one-time, resumable)
+.venv/Scripts/qa rebuild-actions                     # infer splits/demergers from overnight gaps + rebuild factors
+.venv/Scripts/qa score-history --start 2017-12-01 --workers 4   # weekly point-in-time snapshots (LIQUID_500)
+.venv/Scripts/qa backtest momentum_only --rebalance M --top-n 20
+.venv/Scripts/qa backtest-headline                   # all strategies + baselines, long and common windows
+.venv/Scripts/qa backtest-grid                       # rebalance W/M/Q x top 10/20/30/50 x equal/inverse-vol
+.venv/Scripts/qa factor-research                     # rank IC, quintiles, drop-one, sector concentration
+.venv/Scripts/qa walk-forward --variant price_only   # out-of-sample: doc vs equal vs robust IC weights
+.venv/Scripts/qa import-benchmark NIFTY_50_TRI -f nifty50_tri.csv   # optional: TRI from niftyindices.com
+```
+
+The method and its limitations are described in [docs/quant_methodology/backtesting.md](docs/quant_methodology/backtesting.md).
 
 ### Scheduling
 
@@ -93,6 +115,10 @@ Every request needs the header `X-API-Key: <API_KEY>`. Every response has this s
 | GET | `/api/v1/screener/filters` | available filters and units |
 | GET | `/api/v1/market/overview` | Nifty levels, regime, breadth, sector performance |
 | GET | `/api/v1/system/freshness`, `/ingestion-runs`, `/data-quality` | pipeline status |
+| GET | `/api/v1/strategies` | strategy specs + latest run |
+| POST | `/api/v1/backtests/run` | run and store a backtest |
+| GET | `/api/v1/backtests`, `/backtests/{id}`, `/backtests/{id}/trades`, `/backtests/compare?ids=` | results, NAV, holdings, trades, side-by-side |
+| GET | `/api/v1/research/factor-ic`, `/research/walk-forward?variant=` | latest research results |
 
 Screener example. Units: market cap in ₹ crore, ratios and growth in percent; `min_revenue_growth` uses 3-year revenue CAGR.
 

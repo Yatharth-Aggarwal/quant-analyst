@@ -229,7 +229,7 @@ def test_gap_inference_split_vs_demerger_vs_crash():
     raw = pd.DataFrame({
         "instrument_id": [1] * 4 + [2] * 4 + [3] * 4,
         "date": list(d) * 3,
-        "open": [100, 100, 50.5, 51, 700, 750, 270, 280, 100, 100, 92, 60],
+        "open": [100, 100, 50.5, 51, 700, 750, 342, 350, 100, 100, 92, 60],
         "close": [100, 101, 50, 51, 740, 770, 272, 281, 100, 100, 60, 62],
     })
     ev = infer_gap_events(raw).set_index("instrument_id")
@@ -253,3 +253,19 @@ def test_resolver_links_isin_change_and_symbol_change():
     r.start_day(pd.Timestamp("2016-01-05").date())
     r.resolve("NEWISIN", "HDFCBANK")
     assert r.resolve("ANOTHER", "HDFCBANK") == 102        # same symbol, same day, different ISIN -> no merge
+
+
+def test_gap_inference_noise_guards():
+    d = pd.bdate_range("2024-01-01", periods=6)
+    raw = pd.DataFrame({
+        "instrument_id": [1] * 6 + [2] * 6 + [3] * 6,
+        "date": list(d) * 3,
+        # 1: penny stock tick noise; 2: bad-tick round trip; 3: split with a 6% overnight move
+        "open": [0.10, 0.10, 0.15, 0.15, 0.10, 0.10, 500, 500, 750, 500, 500, 500, 400, 400, 208, 210, 210, 210],
+        "close": [0.10, 0.10, 0.15, 0.15, 0.10, 0.10, 500, 500, 750, 500, 500, 500, 400, 400, 210, 210, 210, 210],
+    })
+    events, suspects = infer_gap_events(raw, return_suspects=True)
+    assert 1 not in events["instrument_id"].values                       # below INR 5: ignored
+    assert 2 not in events["instrument_id"].values and suspects[0]["instrument_id"] == 2
+    ev3 = events.set_index("instrument_id").loc[3]
+    assert ev3["action_type"] == "split" and ev3["ratio"] == 2.0          # snapped to the exact ratio

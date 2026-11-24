@@ -199,14 +199,21 @@ def price_coverage() -> pd.DataFrame:
 
 def backfill_bhavcopy_history(years: int = 10, start: date | None = None, end: date | None = None) -> dict:
     """Every NSE EQ/BE/BZ stock from every bhavcopy, chronologically; resumable."""
-    from data_engine.ingestion.history import backfill_bhavcopy, drop_superseded_yfinance_rows, load_resolver
+    from data_engine.ingestion.history import (
+        backfill_bhavcopy,
+        drop_superseded_yfinance_rows,
+        load_resolver,
+        reconcile_orphan_sessions,
+    )
 
     end = end or calendar.latest_expected_session()
     start = start or end - timedelta(days=int(365.25 * years))
     with session_scope() as s, ingestion_run(s, "backfill_bhavcopy", {"start": start, "end": end}) as h:
         resolver = load_resolver(s, _nse().fetch_symbol_changes())
-        h.summary.update(backfill_bhavcopy(s, _bhav(), resolver, start, end, h))
+        bhav = _bhav()
+        h.summary.update(backfill_bhavcopy(s, bhav, resolver, start, end, h))
         h.summary["yfinance_rows_superseded"] = drop_superseded_yfinance_rows(s)
+        h.summary["orphan_sessions"] = reconcile_orphan_sessions(s, bhav, resolver, h)
         return {**h.summary, "errors": len(h.errors)}
 
 
@@ -217,7 +224,9 @@ def rebuild_corporate_actions(instrument_ids: list[int] | None = None) -> dict:
     with session_scope() as s, ingestion_run(s, "rebuild_corporate_actions", {}) as h:
         if instrument_ids is None:
             instrument_ids = [int(x) for x in s.scalars(select(DailyPrice.instrument_id).distinct())]
-        h.summary["inferred_actions"] = reinfer_gap_actions(s, instrument_ids)
+        suspects: list = []
+        h.summary["inferred_actions"] = reinfer_gap_actions(s, instrument_ids, issues_out=suspects)
+        h.summary["bad_tick_suspects"] = replace_open_issues(s, "bad_tick_suspect", None, suspects, h.id)
         h.summary["adjustment_factors"] = rebuild_adjustment_factors(s, instrument_ids)
         h.summary["instruments"] = len(instrument_ids)
         return dict(h.summary)
