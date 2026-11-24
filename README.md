@@ -27,6 +27,8 @@ data_engine/         Providers (NSE archives, bhavcopy, yfinance), ingestion, CA
 database/            SQLAlchemy models, Alembic migrations (TimescaleDB hypertables), repositories
 workers/             `qa` CLI + Celery tasks/beat schedule; jobs are plain functions
 config/              universe.yaml, scoring/multi_factor_v1.yaml (versioned model definition)
+docs/roadmap.md                     Full platform plan (from the roadmap doc) + phase status
+docs/plans/                         Per-phase implementation plans (approved plan + as-built notes)
 docs/quant_methodology/scoring.md   Every factor, weight, rule and known limitation
 tests/               unit/ model_validation/ (look-ahead guards) integration/ (real Postgres)
 ```
