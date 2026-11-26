@@ -109,7 +109,7 @@ Performance & validation CAGR · Sharpe · Sortino · drawdown · alpha · IR ·
 - **CLI:** `qa backfill-bhavcopy`, `qa score-history`, `qa backtest`, `qa backtest-grid`, `qa factor-research`, `qa walk-forward`.
 
 ### Step 5: Historical bias correction (continues after the framework works)
-- **Actual filing dates.** Attempt NSE's corporate financial-results feed, which carries broadcast timestamps. Matched rows get `pit_quality='reported'`. Estimated dates are never presented as verified.
+- **Actual filing dates.** Imported from NSE's financial-results and Integrated Filing exports, which carry broadcast timestamps. Matched rows get `pit_quality='reported'`. Estimated dates are never presented as verified.
 - **Missing 5-year metrics** stay explicitly missing. Coverage per factor and per date is reported in every backtest.
 
 ## Data-quality classification (on every report)
@@ -142,9 +142,13 @@ A result is labelled **exploratory** while any of these holds: it uses current c
 
 ---
 
-## As built (2026-11-24): first full results
+## As built: results (re-run 2026-11-26 on actual filing dates and the TRI benchmark)
 
-All numbers come from `python -m workers.jobs.phase4_report --grid` (report: `data/logs/phase4_report.json`; every run is stored in `backtest_runs` / `research_runs`). The headline configuration is monthly rebalancing, top 20, equal weight, `india_delivery_v1` costs. The benchmark is the **Nifty 50 price index**, because TRI is not imported yet; that understates the benchmark by about 1.2–1.5%/yr. **The equal-weight LIQUID_500 universe is the fairer comparison** because it has the same stock pool.
+All numbers come from `python -m workers.jobs.phase4_report --grid` (report: `data/logs/phase4_report.json`, code `1de39d2`). Every run is stored in `backtest_runs` / `research_runs`.
+- **Headline configuration:** monthly rebalancing, top 20, equal weight, `india_delivery_v1` costs.
+- **Benchmark:** the **Nifty 50 Total Return Index**, which includes dividends.
+- **Fairer comparison:** the **equal-weight LIQUID_500 universe**, because it has the same stock pool.
+- **First run:** the results of 2026-11-24 (estimated filing dates, price-index benchmark) are kept in `data/logs/phase4_report_v1_estimated_dates_price_bench.json`. What changed is summarised [below](#what-changed-since-the-first-run-2026-11-24).
 
 ### Data built for Phase 4
 | Item | Result |
@@ -155,76 +159,120 @@ All numbers come from `python -m workers.jobs.phase4_report --grid` (report: `da
 | The 4 flagged drops | **VEDL** (30 Apr 2026) and **HEGAM** (7 Sep 2026): demergers, now adjusted. **TRENT**: a yfinance artefact, gone with official data. **POLICYBZR** (24 Sep 2026): a genuine −36% intraday move, correctly kept |
 | Special sessions | Muhurat 2019-10-27 and 2020-11-14, and Budget day 2025-02-01, loaded from official bhavcopies |
 | Historical snapshots | 470 weekly dates (2017-12-01 → 2026-11-23), LIQUID_500, `multi_factor_v1` / config `335901e7af9b892f` |
-| Fundamental availability | quality + valuation from **2023-06-02**; growth (needs 3-year CAGRs) only from **2026-06-05** |
+| **Filing dates** | 72,715 NSE result filings: Financial Results export 2022 → Mar 2025, plus Integrated Filing (Financials) Apr 2025 → Nov 2026. **94% of statement rows (65,313 / 69,636) now use actual broadcast dates** (`pit_quality='reported'`). The remaining 6% are pre-IPO periods, insurers, REITs, MCX and Abbott |
+| **Benchmarks** | Nifty 50 TRI and Nifty 500 TRI, 2016-01-01 → 2026-11-25 (niftyindices.com). TRI minus price index is 1.1–1.7%/yr, the dividend yield |
+| Fundamental availability | quality + valuation from **2023-05-26** (one week earlier than with estimated dates); growth (needs 3-year CAGRs) only from **2026-05** |
+
+**What the real filing dates showed:**
+- **Real reporting lags:** median 36 days for quarterly results and 44 days for annual results; 90th percentile 50 and 59 days.
+- **Estimates mostly conservative:** the 45/60-day estimates were usually *late* (median shift −9 days quarterly).
+- **Some look-ahead:** 4,971 quarterly and 467 annual line-item rows had been used too early, because the real filing came after the estimate.
 
 ### Headline comparison
-| Strategy | Long window (from 2017-12)<br>CAGR · Sharpe · MaxDD | Fundamental window (from 2023-06-02)<br>CAGR · Sharpe · MaxDD · alpha | Turnover / cost drag |
+| Strategy | Long window (from 2017-12)<br>CAGR · Sharpe · MaxDD · alpha | Fundamental window (from 2023-05-26)<br>CAGR · Sharpe · MaxDD · alpha | Turnover / cost drag |
 |---|---|---|---|
-| multi_factor_v1 (doc weights) | 16.4% · 0.53 · −45% (1) | **12.0% · 0.34 · −31% · +4.0%** | 4.8x / 2.3% |
-| quality_only | — | 19.9% · 0.79 · −22% · +10.1% | 1.1x / 0.5% |
-| momentum_only | **20.5% · 0.63 · −50%** | 26.1% · 0.80 · −32% · +16.7% | 4.8x / 2.4% |
-| growth_only | — | 5 months only (not meaningful) | |
-| value_only | — | 32.7% · 1.13 · −23% · +20.7% | 1.5x / 0.7% |
-| equal_weight_factors | 19.6% · 0.68 · −44% (1) | 22.4% · 0.77 · −29% · +13.0% | 5.1x / 2.4% |
-| low_volatility | 9.7% · 0.32 · −23% | 6.6% · 0.05 · −14% · −1.7% | 1.2x / 0.5% |
-| multi_factor_sector_neutral | 18.3% · 0.64 · −43% (1) | 19.8% · 0.72 · −25% · +10.4% | 5.2x / 2.4% |
-| *universe equal weight (no costs)* | 11.9% · 0.35 · −56% | 17.4% · 0.64 · −24% | 0.9x |
-| *Nifty 50 (price index)* | 10.8% · — · −38% | 9.4% · — · −16% | |
-| basic_screener | 5 months only (its 3-year growth filter has no earlier data) | | |
+| multi_factor_v1 (doc weights) | 16.6% · 0.54 · −45% · +5.5% (1) | **16.1% · 0.50 · −31% · +6.5%** | 4.9x / 2.4% |
+| quality_only | — | 23.2% · 0.95 · −21% · +11.7% | 1.2x / 0.5% |
+| momentum_only | **21.1% · 0.65 · −49% · +9.8%** | 30.9% · 0.94 · −32% · +19.1% | 4.9x / 2.6% |
+| growth_only | — | half a year only (2026-05 →), not meaningful | |
+| value_only | — | 35.8% · 1.24 · −23% · +21.5% | 1.7x / 0.8% |
+| equal_weight_factors | 21.4% · 0.75 · −44% · +9.6% (1) | 28.4% · 1.00 · −29% · +16.7% | 5.2x / 2.6% |
+| low_volatility | 10.1% · 0.35 · −23% · +0.3% | 7.7% · 0.16 · −14% · −1.4% | 1.3x / 0.5% |
+| multi_factor_sector_neutral | 19.1% · 0.67 · −43% · +7.5% (1) | 21.4% · 0.79 · −25% · +10.4% | 5.3x / 2.5% |
+| *universe equal weight (no costs)* | 12.8% · 0.39 · −56% · +1.5% | 20.0% · 0.76 · −24% · +8.7% | 0.9x |
+| *Nifty 50 TRI* | 12.1% · — · −38% | 10.7% · — · −15% | |
+| basic_screener | half a year only (its 3-year growth filter has no earlier data) | | |
 
-(1) Before 2023-06 the composite scores contain only the price sub-scores (momentum, technical, risk), because fundamentals don't exist yet. The long-window composite is therefore mostly a price-factor model.
+(1) Before 2023-05 the composite scores contain only the price sub-scores (momentum, technical, risk), because fundamentals don't exist yet. The long-window composite is therefore mostly a price-factor model.
+
+Annualised figures for windows under a year (growth_only, basic_screener: 0.5 years) swing by tens of points when the start moves by a few weeks. They are reported for completeness only.
 
 ### Factor research (rank IC, sign-aligned; t-stats on non-overlapping dates)
 - **Price factors carry the model.**
   - risk: IC 21d +0.054, t 3.8
   - momentum: +0.030, t 2.2
-  - Strongest individual factors: max-drawdown, VaR, volatility, distance to 52-week high, vol-adjusted momentum (t ≈ 3.3–4.3)
-  - At 63 days the overall score's IC is +0.061 (t 3.0), with a monotonic quintile spread.
-- **Drop-one attribution.** Removing momentum cuts the composite IC from 0.035 to 0.002; removing technical takes it to 0.015, and removing risk to 0.019. **Removing quality *raises* the IC** (to 0.039).
-- **Quality has negative IC** in 2023–26 (−0.017 at 21d; −0.037 at 63d, t −2.1). Its *top-20 portfolio* still did fine (19.9%), so the cross-sectional signal and the concentrated portfolio disagree. That points to a non-linear effect, not a clean factor.
-- **Valuation** is positive but weak (t 1.1–1.4) over a short sample.
-- **Regime dependence.** The composite's IC is +0.061 in bullish regimes, +0.030 sideways and **−0.049 in bearish** regimes. The model is pro-cyclical (momentum and risk), and every price sub-score turns negative in bear markets.
+  - technical: +0.011, t 1.4 (63d: +0.039, t 3.0)
+  - The overall score's IC is +0.035 at 21 days (t 2.9) and +0.062 at 63 days (t 3.1), with a monotonic quintile spread.
+- **Drop-one attribution (21d).** Removing momentum cuts the composite IC from 0.035 to −0.001; removing technical takes it to 0.014, and removing risk to 0.019. **Removing quality *raises* the IC** (to 0.039).
+- **Quality has negative IC**, and on real filing dates it is *more* clearly negative: −0.021 at 21d (t −1.7) and −0.040 at 63d (t −2.3), with a monotonically *inverted* quintile spread (t −2.0). Its *top-20 portfolio* still did well (23.2%), so the cross-sectional signal and the concentrated portfolio disagree. That points to a non-linear effect, not a clean factor.
+- **Valuation** is positive but weak (21d +0.025, t 1.1) over a short sample.
+- **Growth** has only 26 weekly dates (6 independent). The IC is +0.076, but the sample is far too short to judge.
+- **Regime dependence.** The composite's IC is +0.060 in bullish regimes, +0.030 sideways and **−0.049 in bearish** regimes. The model is pro-cyclical: every sub-score except growth turns negative in bear markets.
 - **Correlations.** Momentum and technical are highly correlated (0.66), so they double-count trend. Valuation is negatively correlated with the price scores (−0.15 to −0.19), which makes it the best diversifier.
-- **Sector concentration.** The top 20 hold 21% financials versus 16% in the universe (every year since 2018). **Sector-neutral ranking improved the composite** (12.0% → 19.8% in the fundamental window), which supports the concern about the 7-of-15 financials.
+- **Sector concentration.** The top 20 hold 21% financials versus 16% in the universe (every year since 2018). **Sector-neutral ranking beat the doc-weight composite in both windows** (19.1% vs 16.6% long; 21.4% vs 16.1% fundamental).
 
-### Walk-forward (out of sample)
-| | Price-only (momentum / technical / risk)<br>OOS 2020-12 → 2026-11, 6 windows (36m train / 12m test) | Full six-factor<br>OOS 2024-06 → 2026-11, 5 windows (12m / 6m) |
+### Walk-forward (out of sample, against Nifty 50 TRI)
+| | Price-only (momentum / technical / risk)<br>OOS 2020-12 → 2026-11, 6 windows (36m train / 12m test) | Full six-factor<br>OOS 2024-05 → 2026-11, 5 windows (12m / 6m) |
 |---|---|---|
-| doc weights | 28.6% CAGR · Sharpe 1.07 · 4/6 windows beat benchmark | **−4.2% CAGR · Sharpe −0.39** · 2/5 windows |
-| equal weights | 24.4% · 0.91 · 4/6 | 6.7% · 0.11 · 3/5 · beat doc in 4/5 |
-| ic_robust (shrunk) | 24.1% · 0.91 · 3/6 | 11.7% · 0.34 · 2/5 · beat doc in 3/5 |
+| doc weights | 28.8% CAGR · Sharpe 1.08 · 3/6 windows beat benchmark | **−3.2% CAGR · Sharpe −0.30** · 2/5 windows |
+| equal weights | 25.1% · 0.94 · 3/6 | 9.2% · 0.22 · 3/5 · beat doc in 4/5 |
+| ic_robust (shrunk) | 24.6% · 0.92 · 3/6 | 13.3% · 0.41 · 3/5 · **beat doc in 5/5** |
 
-- In the price-only model, IC-based weights stayed close to equal (about 0.34 / 0.32 / 0.34 every window). **How the price sub-scores are weighted barely matters**; their differences are well inside the window-to-window noise (std of window excess ≈ 26–28%).
-- In the full model, the robust weights consistently **put growth at 0 and quality at the floor**, and leaned on valuation, momentum and risk. Both alternatives beat the doc weights out of sample, but over only 2.5 years with estimated filing dates, so this is **exploratory**.
+- **Price-only model:** IC-based weights stayed close to equal (about 0.34 / 0.32 / 0.34 every window). **How the price sub-scores are weighted barely matters**; their differences are well inside the window-to-window noise (std of window excess ≈ 26–28%).
+- **Full model:** the robust weights consistently **put growth at 0 and quality at the floor**, and leaned on valuation, momentum and risk.
+  - On real filing dates, ic_robust beat the doc weights in every out-of-sample window.
+  - This still covers only 2.5 years, so it stays **exploratory**.
 
 ### Grid (192 backtests: W/M/Q × top 10/20/30/50 × equal / inverse-vol)
 - **Monthly ≥ weekly** for every composite, because weekly turnover costs eat the edge. Quarterly helps the slow fundamental signals.
 - Inverse-vol weighting helps the composites and momentum slightly, and hurts low-vol and quality.
 - Concentration (top 10 vs top 50) has no consistent winner across strategies. That's a sign of noise, so there's no reason to pick N by backtest.
 
+### What changed since the first run (2026-11-24)
+Three things changed at once. Separated:
+
+1. **TRI benchmark.**
+   - Price-only results are unchanged, but alpha fell by about 1–1.5 points, which is the dividend yield the price index left out.
+   - In the price-only walk-forward, windows beating the benchmark fell from 4/6 to 3/6.
+2. **Actual filing dates.** Measured on a common window (from the first shared rebalance, 2023-07-03), the effect is small and has no consistent direction:
+
+   | Strategy | Estimated dates | Real dates |
+   |---|---|---|
+   | multi_factor_v1 | 12.4% | 12.3% |
+   | quality_only | 20.5% | 22.2% |
+   | value_only | 33.8% | 32.2% |
+   | equal_weight_factors | 23.1% | 24.9% |
+   | sector-neutral | 20.5% | 19.8% |
+   | momentum (control, no fundamentals) | 27.0% | 26.9% |
+
+   **No conclusion changed.** Quality's negative IC became more significant, and ic_robust's out-of-sample win over the doc weights became more consistent (3/5 → 5/5 windows).
+3. **Backtest start fix (`1de39d2`).** Monthly and quarterly runs used to sit in cash until the first month-end signal, up to about 4 weeks. The first run's fundamental window started on 2 June, so every strategy lost almost a month. That is why the raw fundamental-window numbers above are 2–5 points higher than in the first run; most of that rise is this fix and the earlier start, not the data. Runs now invest at the first snapshot.
+
 ### What this does and does not show
-1. **The current doc weights are not supported.** `multi_factor_v1` was the weakest composite in the common fundamental window. It trailed the equal-weight universe (12.0% vs 17.4%) and lost to both alternatives out of sample. The drags are its quality weight (negative IC) and financials concentration.
-2. **Price factors (momentum, risk, technical) show consistent, statistically meaningful predictive power over 9 years**, survivorship-free and after costs. But they **fail in bearish regimes**, with deep drawdowns (momentum −50%).
-3. **Fundamental conclusions are exploratory:**
-   - only ~3.5 years of data
-   - estimated publication dates
+1. **The current doc weights are not supported.**
+   - `multi_factor_v1` was again the weakest composite in the fundamental window. It trailed the equal-weight universe (16.1% vs 20.0%) and lost to both alternatives out of sample.
+   - The drags are its quality weight (negative IC) and its financials concentration.
+2. **Price factors (momentum, risk, technical) show consistent, statistically meaningful predictive power over 9 years**, survivorship-free, after costs and against a dividend-inclusive benchmark.
+   - But they **fail in bearish regimes**, with deep drawdowns (momentum −49%).
+3. **Fundamental conclusions are still exploratory**, though no longer because of filing dates:
+   - only ~3.5 years of data (2023-05 → 2026-11), one mostly bullish market phase
    - fundamentals exist only for currently listed companies (about 77% of the universe; delisted names have none)
-4. **No weights are being changed yet.** Following the guiding rule, changing `multi_factor_v1` would be a new model version (`multi_factor_v2`), justified by out-of-sample evidence. The obvious candidates to evaluate are: lower or zero quality weight; sector-neutral ranking; merging momentum and technical; and a regime-aware risk overlay.
+   - statement *values* come from yfinance and may be restated, not as first reported
+4. **No weights are being changed in v1.** Following the guiding rule, any change becomes a new model version, `multi_factor_v2`, justified by out-of-sample evidence. The candidates to evaluate are:
+   - lower or zero quality weight, or a redefined quality factor
+   - sector-neutral ranking
+   - merging momentum and technical
+   - a regime-aware risk overlay
 
 ### Acceptance criteria
 - [x] Reproducible from fixed dataset, model version, spec and cost model (fingerprints, hashes and git commit stored; integration test).
-- [x] Historical calculations respect availability dates (PIT tests now also cover the snapshot path; train/test leakage guard in walk-forward).
+- [x] Historical calculations respect availability dates:
+  - PIT tests now also cover the snapshot path
+  - the walk-forward has a train/test leakage guard
+  - **94% of fundamentals use actual NSE filing timestamps**
 - [x] Corporate actions reflected in returns (VEDL / HEGAM demergers adjusted; split/bonus inference; TRENT and POLICYBZR reconciled).
 - [x] Transaction costs and slippage included (cost drag reported per run: 0.5–3%/yr).
-- [x] Benchmark comparison works. Nifty price index for now; TRI can be imported.
+- [x] Benchmark comparison works. **Nifty 50 / 500 TRI imported**; a TRI is used only when it covers the whole window.
 - [x] Factor contribution measurable (IC, quintiles, drop-one, correlations, sector concentration).
 - [x] Out-of-sample results available.
 - [x] Walk-forward validation works (price-only 6 windows; full 5 windows).
 - [x] Reports identify data-quality limitations (`data_quality` block; exploratory classification).
 - [x] Results comparable side by side (`backtest-headline`, `/backtests/compare`).
 
-### Bias corrections still open (Step 5)
-- **Actual filing dates.** The free NSE filings feed needs a browser session. Automated cookie-based access was blocked here as unauthorised, so this needs the owner's decision (a licensed source, or a manual export).
-- **Nifty 50 / 500 TRI.** Download from niftyindices.com and import with `qa import-benchmark`.
-- **True historical Nifty 500 membership.** Not freely available; LIQUID_500 is the proxy.
-- **Fundamentals for delisted companies.** Not available from yfinance.
+### Bias corrections
+- **Done: actual filing dates.** Imported from NSE browser exports (`qa import-filing-dates`, [guide](../guides/data-downloads.md)).
+- **Done: Nifty 50 / 500 TRI.** Imported from niftyindices.com (`qa import-benchmark`).
+- **Open: as-first-reported statement values.** These need the XBRL filings; the URLs are in the NSE exports.
+- **Open: true historical Nifty 500 membership.** Not freely available; LIQUID_500 is the proxy.
+- **Open: fundamentals for delisted companies.** Not available from yfinance.
+- **Open: insurers' filing dates.** NSE publishes these in a separate format.
