@@ -98,6 +98,7 @@ def parse_financial_results(path: str | Path) -> tuple[pd.DataFrame, dict]:
                             exclude=("from", "broadcast", "dissemination", "submission", "receipt")),
         "broadcast": _find(cols, ("broadcast",), ("dissemination",), ("exchange", "received"), ("submission",),
                            ("filing", "date"), ("date", "time")),
+        "broadcast_fallback": _find(cols, ("dissemination",), ("revised",), ("exchange", "received")),
         "consolidated": _find(cols, ("consolidated",)),
         "audited": _find(cols, ("audited",)),
         "period_label": _find(cols, ("period",), exclude=("end", "ended", "from", "to")),
@@ -121,6 +122,14 @@ def parse_financial_results(path: str | Path) -> tuple[pd.DataFrame, dict]:
         "period_end": _dates(df[mapping["period_end"]]).dt.normalize(),
         "broadcast_at": _dates(df[mapping["broadcast"]]),
     })
+    # Integrated Filing revisions leave BROADCAST DATE/TIME empty; their dissemination time is later
+    # than the original's, so using it can only delay availability, never create look-ahead.
+    fallback_used = 0
+    if mapping["broadcast_fallback"] and mapping["broadcast_fallback"] != mapping["broadcast"]:
+        fb = _dates(df[mapping["broadcast_fallback"]])
+        fill = out["broadcast_at"].isna() & fb.notna()
+        out.loc[fill, "broadcast_at"] = fb[fill]
+        fallback_used = int(fill.sum())
     cons = (df[mapping["consolidated"]].fillna("").astype(str).str.strip().str.lower()
             if mapping["consolidated"] else None)
     out["consolidated"] = (None if cons is None else
@@ -131,12 +140,20 @@ def parse_financial_results(path: str | Path) -> tuple[pd.DataFrame, dict]:
     out["available_date"] = out["broadcast_at"].map(available_date)
     bad = (out["symbol"].isna() & out["company"].isna()) | out["period_end"].isna() | out["broadcast_at"].isna()
     stats = {"file": Path(path).name, "rows": int(len(out)), "unparseable_rows": int(bad.sum()),
+             "timestamp_from_fallback_column": fallback_used,
              "columns_used": mapping}
     return out[~bad].reset_index(drop=True), stats
 
 
+MAX_INDEX_DAY_MOVE = 0.20  # a broad Indian index has not moved this much in a day since 2008
+
+
 def parse_index_history(paths: list[str | Path]) -> tuple[pd.DataFrame, dict]:
-    """One or more niftyindices exports -> [date, close]. Prefers a 'Total Returns Index' column."""
+    """One or more niftyindices exports -> [date, close]. Prefers a 'Total Returns Index' column.
+
+    Refuses to splice a Price Return export (Open/High/Low/Close) with Total Return exports:
+    the two are on different levels, and mixing them fakes a large one-day return.
+    """
     frames, used = [], []
     for p in expand_paths(paths):
         df = read_table(p)
@@ -145,12 +162,23 @@ def parse_index_history(paths: list[str | Path]) -> tuple[pd.DataFrame, dict]:
         vcol = _find(cols, ("total", "return"), ("tri",), ("close",))
         if dcol is None or vcol is None:
             raise ValueError(f"{Path(p).name}: no date / value column in {list(df.columns)}")
-        used.append({"file": Path(p).name, "date": dcol, "value": vcol, "rows": int(len(df))})
+        kind = "price" if vcol == _find(cols, ("close",)) and _find(cols, ("total", "return"), ("tri",)) is None             else "total_return"
+        used.append({"file": Path(p).name, "date": dcol, "value": vcol, "kind": kind, "rows": int(len(df))})
         frames.append(pd.DataFrame({
             "date": _dates(df[dcol]).dt.date,
             "close": pd.to_numeric(df[vcol].astype(str).str.replace(",", "").str.strip(), errors="coerce"),
         }))
+    kinds = {u["kind"] for u in used}
+    if len(kinds) > 1:
+        price_files = [u["file"] for u in used if u["kind"] == "price"]
+        raise ValueError(f"mixing Price Return and Total Return files; these are price-index exports (Open/High/"
+                         f"Low/Close): {price_files}. Re-download them with 'Total Returns Index' selected")
     out = pd.concat(frames).dropna().drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
-    return out, {"files": used, "rows": int(len(out)),
+    moves = out["close"].pct_change().abs()
+    if len(out) > 1 and moves.max() > MAX_INDEX_DAY_MOVE:
+        i = int(moves.idxmax())
+        raise ValueError(f"{moves.max():.0%} one-day move on {out['date'][i]} ({out['close'][i - 1]:,.2f} -> "
+                         f"{out['close'][i]:,.2f}): files for different index variants or indices are mixed")
+    return out, {"files": used, "rows": int(len(out)), "kind": kinds.pop() if kinds else None,
                  "first": str(out["date"].min()) if len(out) else None,
                  "last": str(out["date"].max()) if len(out) else None}

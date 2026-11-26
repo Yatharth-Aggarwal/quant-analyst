@@ -16,7 +16,7 @@ Two inputs can't be fetched automatically, because those sites need a normal bro
 **Range needed:** 1 Jan 2016 → today. Backtests start in Dec 2017; the extra year serves the regime model.
 
 1. Open **https://www.niftyindices.com/reports/historical-data** in your browser.
-2. Choose the **Total Returns Index** option, not "Price Index".
+2. Choose the **Total Returns Index** option, not "Price Index". Files named `..._Historical_TR_...` are correct. `..._Historical_PR_...` files (Open/High/Low/Close columns) are the price index, and the importer refuses to mix them in.
 3. Index: **NIFTY 50**.
 4. Set the From / To dates.
    - The site usually caps one request at about **1 year**, so download in yearly chunks: 01-Jan-2016 → 31-Dec-2016, 01-Jan-2017 → 31-Dec-2017, … up to today.
@@ -45,7 +45,7 @@ Each CSV should have a *Date* column and a *Total Returns Index* column (other c
 From the March-2025 quarter, SEBI's *Integrated Filing* replaced the old financial-results filing, so newer results are on a different NSE page.
 1. On nseindia.com, go to **Corporate Filings → Integrated Filing**. Choose the **Financials** (Integrated Filing – Financial) tab, keep **Equity**, and leave the company box empty.
 2. Download **01-Apr-2025 → today**, in quarterly chunks if the range is limited.
-3. Save the files into the same `data/manual/filings/` folder. The importer reads every file in the folder and keeps the earliest filing per period.
+3. Save the files into the same `data/manual/filings/` folder. Revision rows have no broadcast time, so their dissemination time is used instead. That is always later than the original filing, so it can only delay availability. The importer reads every file in the folder and keeps the earliest filing per period.
 
 **What the importer needs:** a **symbol or company-name** column, the period end (*PERIOD ENDED* / *TO DATE*) and the public timestamp (*Exchange Dissemination Time* / *BROADCAST DATE/TIME*). A consolidated/standalone column is optional. Company names are matched after normalising them (case, punctuation, "Limited/Ltd", "&"). Ambiguous names are left unmatched rather than guessed.
 

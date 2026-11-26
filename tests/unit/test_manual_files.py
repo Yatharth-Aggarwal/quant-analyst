@@ -94,3 +94,32 @@ def test_parse_company_name_export(tmp_path):
     r = df.iloc[0]
     assert r.company == "Abc Limited" and pd.isna(r.symbol) and not r.consolidated
     assert str(r.available_date.date()) == "2024-08-10"   # after the close -> next day
+
+
+def test_index_history_refuses_price_and_tri_mix(tmp_path):
+    (tmp_path / "pr.csv").write_text('"Index Name","Date","Open","High","Low","Close"\n'
+                                     '"NIFTY 50","31 Dec 2021","1","1","1","17354.05"\n', encoding="utf-8")
+    (tmp_path / "tr.csv").write_text('"IndexName","Date","Total Returns Index"\n'
+                                     '"NIFTY 50","03 Jan 2022","25298.63"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="Price Return"):
+        parse_index_history([tmp_path])
+
+
+def test_index_history_refuses_level_jump(tmp_path):
+    (tmp_path / "a.csv").write_text('"IndexName","Date","Total Returns Index"\n"X","31 Dec 2021","17354"\n'
+                                    '"X","03 Jan 2022","25298"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="one-day move"):
+        parse_index_history([tmp_path])
+
+
+def test_integrated_filing_revision_uses_dissemination_time(tmp_path):
+    f = tmp_path / "if.csv"
+    f.write_text('﻿"SYMBOL \n","QUARTER END DATE \n","TYPE OF SUBMISSION \n","CONSOLIDATED / STANDALONE \n",'
+                 '"BROADCAST DATE/TIME \n","REVISED DATE/TIME \n","EXCHANGE DISSEMINATION TIME \n"\n'
+                 '"ABC","30-SEP-2026","Original","Standalone","10-Nov-2026 12:00:00",,"10-Nov-2026 12:00:01"\n'
+                 '"ABC","30-SEP-2026","Revision","Standalone",,"20-NOV-2026 16:46:27","20-Nov-2026 16:46:28"\n',
+                 encoding="utf-8")
+    df, stats = parse_financial_results(f)
+    assert stats["columns_used"]["period_end"] == "QUARTER END DATE" and stats["unparseable_rows"] == 0
+    assert stats["timestamp_from_fallback_column"] == 1
+    assert [str(d.date()) for d in df["available_date"]] == ["2026-11-10", "2026-11-21"]
