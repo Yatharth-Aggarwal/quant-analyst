@@ -121,7 +121,8 @@ def score_history(start: date, end: date | None = None, freq: str = "W", model: 
                                                             config.config_hash)
     todo = [d for d in dates if d not in have]
     out = {"requested": len(dates), "already_present": len(dates) - len(todo), "chunks": []}
-    if not todo:
+    if not todo:   # nothing to do: still report the store, so callers always get the same shape
+        out["manifest"] = snapshots.manifest(uni_cfg["code"], config.model_version, config.config_hash)
         return out
     n = max(1, min(workers, len(todo)))
     size = -(-len(todo) // n)
