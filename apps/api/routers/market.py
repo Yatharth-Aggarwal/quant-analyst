@@ -14,6 +14,7 @@ from database.repositories import scores as score_repo
 from quant_engine.regime import classify_regime, market_breadth
 from quant_engine.utils import trailing_return
 
+from .. import dashboard as dash
 from ..deps import envelope, get_session
 from ..services import latest_session
 
@@ -61,3 +62,15 @@ def market_overview(as_of: date | None = None, session: Session = Depends(get_se
                      "breadth_universe": uni_info},
                     as_of=as_of, data_freshness={"latest_price_date": latest_session(session)},
                     unavailable_metrics=missing)
+
+
+@router.get("/regime/history")
+def regime_history(index_code: str = "NIFTY_50", start: date | None = None,
+                   session: Session = Depends(get_session)):
+    """Weekly index close with the deterministic regime (trend vs 200DMA + 50DMA slope) and vol state."""
+    rows = dash.regime_history(session, index_code, start)
+    return envelope(rows, as_of=rows[-1]["date"] if rows else None, model_version="regime_rules_v1",
+                    index_code=index_code, count=len(rows),
+                    method="bullish: close > 200DMA +2% and 50DMA rising; bearish: close < 200DMA -2% and 50DMA "
+                           "falling; else sideways. Vol state: 20d realised vol percentile over 3y (>=80% high, "
+                           "<=20% low)")

@@ -34,7 +34,7 @@ dev = ["pytest>=8.2", "pytest-cov>=5.0", "ruff>=0.5"]
 qa = "workers.cli:app"
 
 [tool.setuptools.packages.find]
-include = ["common*", "data_engine*", "quant_engine*", "database*", "workers*", "apps*"]
+include = ["common*", "data_engine*", "quant_engine*", "backtesting*", "database*", "workers*", "apps*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

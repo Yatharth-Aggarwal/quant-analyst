@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from backtesting.strategies.spec import list_strategies, load_strategy
 from database.repositories import backtests as bt_repo
 
+from .. import dashboard as dash
 from ..deps import envelope, get_session, not_found
 
 router = APIRouter(tags=["strategy lab"])
@@ -42,6 +43,21 @@ def strategies(session: Session = Depends(get_session)):
                     "uses_fundamentals": s.uses_fundamentals if s.signal.weights != "walk_forward" else True,
                     "latest_run": _run_summary(latest[0]) if latest else None})
     return envelope(out, count=len(out))
+
+
+@router.get("/strategies/performance")
+def strategies_performance(session: Session = Depends(get_session)):
+    """Phase 4 headline results (long + fundamental windows) with growth-of-1 / drawdown curves,
+    plus the latest walk-forward and factor-IC summaries. Read-only: nothing is re-run."""
+    head = dash.latest_headline(session)
+    if not head:
+        raise not_found("headline backtests (run `python -m workers.jobs.phase4_report`)")
+    research = dash.research_summary(session)
+    ends = [w["runs"][0]["end"] for w in head.values() if w["runs"]]
+    return envelope({"headline": head, **research}, as_of=max(ends) if ends else None,
+                    model_version="multi_factor_v1",
+                    caveat="Research results, not recommendations. Fundamental-factor results are exploratory "
+                           "(about 3.5 years of data; no fundamentals for delisted companies).")
 
 
 class BacktestRequest(BaseModel):

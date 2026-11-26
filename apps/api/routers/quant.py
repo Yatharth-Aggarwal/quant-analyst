@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from database.repositories import scores as score_repo
 from quant_engine.scoring import SUBSCORES, load_scoring_config
 
+from .. import dashboard as dash
 from ..deps import envelope, get_session, not_found
 from ..services import instrument_or_404
 
@@ -33,18 +34,48 @@ def _run_meta(run) -> dict:
 
 
 @router.get("/rankings")
-def rankings(model: str = "multi_factor_v1", as_of: date | None = None, sector: str | None = None,
-             limit: int = Query(50, le=500), session: Session = Depends(get_session)):
-    run = _run_or_404(session, model, as_of)
-    table = score_repo.run_table(session, run.id, factors=["market_cap_cr"])
-    table = table[table["eligible"]]
-    if sector:
-        table = table[table["sector"] == sector]
-    table = table.sort_values("rank").head(limit)
-    cols = ["symbol", "name", "sector", "rank", "overall", *SUBSCORES, "market_cap_cr"]
-    rows = table.reset_index()[[c for c in cols if c in table.reset_index()]].to_dict(orient="records")
+def rankings(model: str = "multi_factor_v1", as_of: date | None = None, universe: str | None = None,
+             sector: str | None = None, industry: str | None = None,
+             q: str | None = Query(None, description="symbol or company name contains"),
+             min_overall: float | None = Query(None, ge=0, le=100),
+             min_quality: float | None = None, min_growth: float | None = None, min_momentum: float | None = None,
+             min_technical: float | None = None, min_valuation: float | None = None,
+             min_risk: float | None = None, min_mcap_cr: float | None = None, eligible_only: bool = True,
+             sort: str = Query("rank", description="rank | overall | <sub-score> | market_cap_cr | ret_1m | ..."),
+             descending: bool | None = None, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500),
+             session: Session = Depends(get_session)):
+    """Screener over the latest scoring run (default universe: the nightly NIFTY_500 run)."""
+    run = _run_or_404(session, model, as_of, universe)
+    table = dash.ranking_table(session, run)
+    mins = {"quality": min_quality, "growth": min_growth, "momentum": min_momentum, "technical": min_technical,
+            "valuation": min_valuation, "risk": min_risk}
+    res = dash.screen(table, sector=sector, industry=industry, q=q, min_overall=min_overall, min_sub=mins,
+                      min_mcap_cr=min_mcap_cr, eligible_only=eligible_only, sort=sort, descending=descending,
+                      offset=offset, limit=limit)
+    config = load_scoring_config(model)
+    return envelope(res["rows"], as_of=run.as_of_date, model_version=run.model_version,
+                    data_freshness={"scored_at": run.finished_at}, total=res["total"], offset=offset, limit=limit,
+                    n_scored=int(len(table)), n_eligible=int(table["eligible"].fillna(False).sum()),
+                    weights=config.weights, sectors=sorted(table["sector"].dropna().unique().tolist()),
+                    **_run_meta(run))
+
+
+@router.get("/sectors")
+def sectors(model: str = "multi_factor_v1", as_of: date | None = None, universe: str | None = None,
+            top_k: int = Query(5, ge=1, le=20), session: Session = Depends(get_session)):
+    """Sector comparison on the latest run: median sub-scores and returns, top names, share of the top 50."""
+    run = _run_or_404(session, model, as_of, universe)
+    rows = dash.sector_summary(dash.ranking_table(session, run), top_k=top_k)
     return envelope(rows, as_of=run.as_of_date, model_version=run.model_version,
-                    data_freshness={"scored_at": run.finished_at}, **_run_meta(run))
+                    data_freshness={"scored_at": run.finished_at}, top_n=50, **_run_meta(run))
+
+
+@router.get("/sectors/history")
+def sectors_history(model: str = "multi_factor_v1", start: date | None = None):
+    """Weekly median overall score per sector from the LIQUID_500 research snapshots."""
+    rows, meta = dash.sector_history(model, start)
+    return envelope(rows, as_of=rows[-1]["date"] if rows else None, model_version=model, snapshot=meta,
+                    note="weekly research snapshots on the LIQUID_500 universe (survivorship-free proxy)")
 
 
 @router.get("/{symbol}/score")
@@ -90,3 +121,35 @@ def stock_score_history(symbol: str, model: str = "multi_factor_v1", limit: int 
     history = score_repo.score_history(session, inst.id, model, limit, universe)
     return envelope({"symbol": inst.nse_symbol, "history": history}, model_version=model,
                     as_of=history[0]["as_of_date"] if history else None, count=len(history))
+
+
+@router.get("/{symbol}/history")
+def stock_history(symbol: str, model: str = "multi_factor_v1", start: date | None = None,
+                  factors: str | None = Query(None, description="comma-separated raw factors, or 'all'"),
+                  session: Session = Depends(get_session)):
+    """Weekly score / rank / sub-score history since 2017 and 'what changed' over 1/3/6/12 months.
+
+    Source: LIQUID_500 research snapshots (the Phase 4 universe). Factor series are raw values.
+    """
+    inst = instrument_or_404(session, symbol)
+    config = load_scoring_config(model)
+    if factors == "all":
+        names = [f for g in SUBSCORES for f in config.factors_in(g)]
+    else:
+        names = [f.strip() for f in (factors or "").split(",") if f.strip()]
+    h = dash.stock_history(inst.id, model, names or None, start)
+    return envelope({"symbol": inst.nse_symbol, "name": inst.name, **h}, as_of=h.get("last"), model_version=model,
+                    note="weekly research snapshots on the LIQUID_500 universe; peer groups differ slightly from "
+                         "the nightly NIFTY_500 ranking")
+
+
+@router.get("/{symbol}/peers")
+def stock_peers(symbol: str, model: str = "multi_factor_v1", as_of: date | None = None,
+                universe: str | None = None, limit: int = Query(15, ge=1, le=100),
+                session: Session = Depends(get_session)):
+    """Industry peers (sector if the industry has fewer than 4 names) from the latest run."""
+    inst = instrument_or_404(session, symbol)
+    run = _run_or_404(session, model, as_of, universe)
+    res = dash.peers(dash.ranking_table(session, run), inst.id, limit)
+    return envelope({"symbol": inst.nse_symbol, **res}, as_of=run.as_of_date, model_version=run.model_version,
+                    **_run_meta(run))
