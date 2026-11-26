@@ -17,8 +17,9 @@ The platform should answer five questions:
 |---|---|---|---|
 | 1. Foundation & data infrastructure | 1–3 | ✅ built | [phase-1-2](plans/phase-1-2-data-and-quant-engine.md) |
 | 2. Quantitative engine | 4–7 | ✅ built | [phase-1-2](plans/phase-1-2-data-and-quant-engine.md) |
-| 4. Backtesting & strategy lab | 11–14 | ✅ framework built, first results in (bias corrections open) | [phase-4](plans/phase-4-backtesting.md) |
-| 3. Screener & research dashboard | 8–10 | planned | — |
+| 4. Backtesting & strategy lab | 11–14 | ✅ built; validated on actual filing dates + TRI | [phase-4](plans/phase-4-backtesting.md) |
+| 3. Screener & research dashboard | 8–10 | ✅ core built (saved screens / watchlists / comparison pending) | [phase-3](plans/phase-3-dashboard.md) |
+| — `multi_factor_v2` (separately versioned model) | — | next | — |
 | 5. Machine learning | 15–18 | planned | — |
 | 6. AI Quant Analyst | 19–21 | planned | — |
 | 7. Hardening & release | 22–24 | planned | — |

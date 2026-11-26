@@ -146,7 +146,9 @@ def sector_history(model: str = "multi_factor_v1", start: date | None = None) ->
     p = p[p["eligible"].fillna(False).astype(bool)]
     if start:
         p = p[p["date"] >= pd.Timestamp(start)]
-    wide = p.groupby(["date", "sector"])["overall"].median().unstack("sector").round(1)
+    wide = p.groupby(["date", "sector"])["overall"].median().unstack("sector")
+    wide.insert(0, "All sectors", p.groupby("date")["overall"].median())
+    wide = wide.round(1)
     wide.index = wide.index.date
     return _records(wide.reset_index(names="date")), meta
 
@@ -333,7 +335,7 @@ def latest_headline(session: Session) -> dict:
         dd = frame / frame.cummax() - 1
         frame.index = frame.index.astype(str)
         dd.index = dd.index.astype(str)
-        rows.sort(key=lambda x: -(x.get("cagr") or -9))
+        rows.sort(key=lambda x: (x["too_short"], -(x.get("cagr") or -9)))   # sub-1-year runs last
         out[window] = {"experiment": f"headline_{stamp}_{window}", "runs": rows,
                        "benchmark": rows[0]["benchmark"] if rows else None,
                        "growth_of_1": _records(frame.round(4).reset_index(names="month")),

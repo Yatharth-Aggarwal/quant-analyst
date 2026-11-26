@@ -61,3 +61,47 @@ browser ──> apps/web (Next.js App Router, TypeScript, Tailwind)
 - Web: `tsc --noEmit`, `next lint`, `next build`.
 - Smoke check against the real DB: start both servers, then load every page.
 - Docs: this file's "As built" section and the README.
+
+---
+
+## As built (2026-11-26)
+
+**Backend**
+- `apps/api/dashboard.py` holds the read-side aggregations. Routers stay thin.
+- Seven endpoints were added or extended (table above). Each returns the standard envelope: as-of date, model version, freshness and unavailable metrics.
+- The weekly snapshot panel (470 dates × 500 stocks, every raw factor) is cached in memory, keyed by the snapshot-store digest. It is warmed in a background thread at API startup, so the first history request no longer pays the ~6 s Parquet load.
+- **What changed** splits each overall-score change exactly into sub-score contributions:
+  - Formula: overall = Σ aᵍ·sᵍ, where aᵍ is each weight re-normalised over the sub-scores present.
+  - Each window reports a `residual`, which is 0.00 on real data.
+  - A `coverage_changed` flag marks windows where a sub-score appeared or disappeared.
+- Runs shorter than a year are flagged `too_short` and listed last, so 0.5-year annualised numbers (e.g. growth_only's 61%) are never presented at face value.
+- Packaging fix: `backtesting` was missing from the setuptools package list. Tests had passed only because they run from the repo root.
+
+**Frontend (`apps/web`)**
+- Built on Next.js 16.4, React 19.3, Tailwind 4, Recharts 3.11 and Lightweight Charts 5.3.
+- With Cache Components on, every page is a static shell and data streams in per section behind `<Suspense>`. The build needs no running API.
+- The screener is a plain GET form, so each screen is a shareable URL.
+- **Pages:**
+  - Overview: regime, benchmarks, breadth, regime-shaded Nifty chart, top ranked, sector snapshot
+  - Rankings / screener: filters, sortable columns, paging
+  - Stock: score card, price, score history with sub-score small multiples, what changed, six-factor breakdown, annual / quarterly financials with filing status, technicals / risk, peers
+  - Sectors: scorecard and 20 trend panels
+  - Sector detail: profile, trend vs all sectors, constituents
+  - Strategies: Phase 4 headline for both windows, growth-of-₹1 and drawdown with show/hide, walk-forward, factor IC by regime, drop-one
+  - Data & method: freshness, jobs, open data-quality issues, method summary
+- **Charts:**
+  - Validated categorical palette, with separate selections for light and dark mode.
+  - Diverging blue / grey / red tint around the peer median of 50.
+  - Colours are fixed per entity, status colours always carry a label, and there are no dual axes.
+
+**Verification**
+- API: `tests/integration/test_dashboard_api.py` checks filters, sorting and paging, the sector maths, history decomposition (contributions sum to the change), peers, regime and strategy curves.
+- Web: `tsc`, `eslint` and `next build` are clean.
+- Smoke run against the real database:
+  - All seven page types return 200 with no console errors in production or development mode. That includes an unknown symbol (not-found page), a filtered screen, the long-window tab and dark mode.
+  - The one hydration error found, a `<div>` inside a `<p>`, was fixed.
+
+**Not done yet (roadmap §11, phase 3):**
+- saved screens and watchlists persisted server-side
+- stock-vs-stock comparison
+- the per-instrument "score history" from nightly `NIFTY_500` runs, which accumulates going forward; history currently comes from the weekly `LIQUID_500` research snapshots and is labelled as such

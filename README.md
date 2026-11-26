@@ -2,7 +2,7 @@
 
 An independent research platform for NSE equities. It owns its own data pipeline, factor models, scoring and ranking, and uses external services only for raw data.
 
-This repository implements **Phases 1–2** of the platform roadmap, plus the **Phase 4 strategy research framework** (in progress; see [docs/plans/phase-4-backtesting.md](docs/plans/phase-4-backtesting.md)):
+This repository implements **Phases 1–4** of the platform roadmap: data and quant engines, the **Phase 4 strategy research framework** ([plan and results](docs/plans/phase-4-backtesting.md)) and the **Phase 3 research dashboard** ([plan](docs/plans/phase-3-dashboard.md)):
 
 - **Data engine:**
   - NSE instrument master and Nifty 500 membership snapshots
@@ -18,7 +18,15 @@ This repository implements **Phases 1–2** of the platform roadmap, plus the **
   - Strategy backtests with Indian costs and slippage.
   - Factor IC research and walk-forward validation, all reproducible and flagged for data quality.
 
-Not yet built: the frontend (Phase 3), ML (Phase 5) and the AI analyst (Phase 6).
+- **Research dashboard (Phase 3):** Next.js app in `apps/web`. It covers:
+  - Nifty 500 rankings and screener
+  - stock research pages with all six sub-scores and every factor
+  - weekly score history with "what changed"
+  - sector comparisons
+  - market regime
+  - Phase 4 strategy results against the Nifty 50 TRI
+
+Next: `multi_factor_v2` (a separately versioned model, validated out of sample), then ML (Phase 5) and the AI analyst (Phase 6).
 
 > Research and analytics only. No order execution. Outputs are quantitative research, not investment advice.
 
@@ -26,6 +34,7 @@ Not yet built: the frontend (Phase 3), ML (Phase 5) and the AI analyst (Phase 6)
 
 ```
 apps/api/            FastAPI app (routers call repositories + quant_engine; no maths in routers)
+apps/web/            Next.js research dashboard (server-rendered; formats and plots API data, no calculations)
 quant_engine/        Pure pandas factor / scoring / ranking library: no DB, no HTTP
 backtesting/         Pure strategy research framework: specs, portfolio, costs, simulator, metrics, research
   technicals/ momentum/ risk/ fundamentals/ valuation/ regime/ scoring/ ranking/
@@ -80,6 +89,20 @@ For a quick smoke run, add `-s RELIANCE -s TCS -s HDFCBANK -s INFY -s ITC` to `b
 ```
 
 The method and its limitations are described in [docs/quant_methodology/backtesting.md](docs/quant_methodology/backtesting.md). How to download TRI benchmarks and actual filing dates is in [docs/guides/data-downloads.md](docs/guides/data-downloads.md).
+
+### Research dashboard (Phase 3)
+
+```bash
+cd apps/web
+npm install
+cp .env.example .env.local        # QA_API_URL=http://localhost:8001, QA_API_KEY = the API's API_KEY
+npm run build && npm start        # http://localhost:3000  (or `npm run dev` while developing)
+```
+
+The API must be running on port 8001.
+- **Rendering:** pages render on the server, so the API key never reaches the browser.
+- **Current rankings:** come from the latest `NIFTY_500` scoring run (`qa daily-eod` then `qa score`).
+- **History and strategy pages:** read the weekly `LIQUID_500` research snapshots and the stored Phase 4 runs.
 
 ### Scheduling
 
