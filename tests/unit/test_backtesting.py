@@ -269,3 +269,13 @@ def test_gap_inference_noise_guards():
     assert 2 not in events["instrument_id"].values and suspects[0]["instrument_id"] == 2
     ev3 = events.set_index("instrument_id").loc[3]
     assert ev3["action_type"] == "split" and ev3["ratio"] == 2.0          # snapped to the exact ratio
+
+
+def test_monthly_backtest_invests_at_first_snapshot():
+    from backtesting.engine.simulator import rebalance_signal_dates
+
+    snaps = pd.to_datetime(["2023-06-02", "2023-06-09", "2023-06-30", "2023-07-07", "2023-07-28"])
+    assert rebalance_signal_dates(list(snaps), "M") == [pd.Timestamp("2023-06-30"), pd.Timestamp("2023-07-28")]
+    assert rebalance_signal_dates(list(snaps), "M", invest_at_start=True)[0] == pd.Timestamp("2023-06-02")
+    # a start that is already a period end is not duplicated
+    assert len(rebalance_signal_dates(list(snaps[2:]), "M", invest_at_start=True)) == 2

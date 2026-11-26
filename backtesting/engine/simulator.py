@@ -66,11 +66,17 @@ class BacktestResult:
     notes: list = field(default_factory=list)
 
 
-def rebalance_signal_dates(snapshot_dates: list, freq: str) -> list:
+def rebalance_signal_dates(snapshot_dates: list, freq: str, invest_at_start: bool = False) -> list:
+    """Last snapshot of each period. With ``invest_at_start`` the first snapshot is also a signal,
+    so a backtest is invested from its first available date instead of sitting in cash until the
+    first period end (which made results depend on where the start fell within the month)."""
     s = pd.Series(pd.to_datetime(sorted(snapshot_dates)))
     if s.empty or freq == "W":
         return list(s)
-    return list(s.groupby(s.dt.to_period(freq)).max())
+    out = list(s.groupby(s.dt.to_period(freq)).max())
+    if invest_at_start and s.iloc[0] < out[0]:
+        out.insert(0, s.iloc[0])
+    return out
 
 
 def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model: CostModel, start, end,
@@ -81,7 +87,7 @@ def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model
     """
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     sessions = market.sessions[(market.sessions >= start) & (market.sessions <= end)]
-    signals = [d for d in rebalance_signal_dates([d for d in panel if start <= d <= end], spec.rebalance)]
+    signals = rebalance_signal_dates([d for d in panel if start <= d <= end], spec.rebalance, invest_at_start=True)
     exec_for = {}
     for s in signals:
         nxt = sessions[sessions > s]
