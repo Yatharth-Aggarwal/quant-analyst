@@ -126,9 +126,14 @@ class ResearchContext:
         return {k: int(v) for k, v in rows}
 
     def primary_benchmark(self) -> tuple[str | None, pd.Series | None]:
+        """First preferred benchmark whose history covers the whole research window, so a TRI
+        imported only for recent years never silently replaces the price index for early backtests."""
+        need_from = pd.Timestamp(self.dates[0]) + pd.Timedelta(days=10)
+        need_to = pd.Timestamp(self.dates[-1]) - pd.Timedelta(days=10)
         for code, _ in BENCHMARK_PREFERENCE:
-            if code in self.market.benchmarks:
-                return code, self.market.benchmarks[code]
+            b = self.market.benchmarks.get(code)
+            if b is not None and not b.empty and b.index.min() <= need_from and b.index.max() >= need_to:
+                return code, b
         return None, None
 
     def coverage(self, spec: StrategySpec, min_share: float = 0.5) -> pd.Series:

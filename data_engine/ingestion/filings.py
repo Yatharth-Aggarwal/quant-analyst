@@ -8,6 +8,8 @@ the EARLIEST availability wins: that is when the information first became public
 
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -32,8 +34,44 @@ def map_symbols(session: Session, symbols: pd.Series, symbol_changes: dict[str, 
     return symbols.map(resolve)
 
 
+_NAME_NOISE = re.compile(r"\b(limited|ltd|the|co|company|corporation|corp|india|inc|plc|of)\b")
+
+
+def normalise_company(name: str | None) -> str:
+    """'The New India Assurance Co. Ltd.' and 'New India Assurance Company Limited' -> 'new assurance'."""
+    if not name:
+        return ""
+    n = re.sub(r"[^a-z0-9 ]", " ", str(name).lower().replace("&", " and "))
+    return " ".join(_NAME_NOISE.sub(" ", n).split())
+
+
+def map_company_names(session: Session, names: pd.Series) -> pd.Series:
+    """Company name -> instrument_id by normalised name.
+
+    Several instruments can share a name (rights entitlements, old ISINs, InvITs). Ties go to the
+    instrument that has financial statements, then to an active listing, then to an ordinary
+    equity ISIN; a name that is still ambiguous after that is left unmatched rather than guessed.
+    """
+    rows = session.execute(text("""
+        SELECT i.id, i.name, i.status, i.isin,
+               EXISTS (SELECT 1 FROM financial_statements s WHERE s.instrument_id = i.id) AS has_stmts
+        FROM instruments i WHERE i.name IS NOT NULL
+    """)).all()
+    inst = pd.DataFrame(rows, columns=["id", "name", "status", "isin", "has_stmts"])
+    inst["key"] = inst["name"].map(normalise_company)
+    inst = inst[inst["key"] != ""]
+    inst["rank"] = list(zip(~inst["has_stmts"], inst["status"] != "active",
+                            ~inst["isin"].fillna("").str.match(r"^INE.{5}01"), strict=True))
+    best: dict[str, int] = {}
+    for key, g in inst.groupby("key"):
+        g = g.sort_values("rank")
+        if len(g) == 1 or g["rank"].iloc[0] != g["rank"].iloc[1]:
+            best[key] = int(g["id"].iloc[0])
+    return names.map(lambda n: best.get(normalise_company(n)))
+
+
 def store_filings(session: Session, filings: pd.DataFrame, source: str, source_file: str) -> int:
-    rows = [{"instrument_id": int(r.instrument_id), "symbol": r.symbol, "period_end": r.period_end.date(),
+    rows = [{"instrument_id": int(r.instrument_id), "symbol": str(r.symbol)[:32], "period_end": r.period_end.date(),
              "broadcast_at": r.broadcast_at.to_pydatetime(), "available_date": r.available_date.date(),
              "consolidated": None if pd.isna(r.consolidated) else bool(r.consolidated),
              "audited": None if pd.isna(r.audited) else str(r.audited)[:32],

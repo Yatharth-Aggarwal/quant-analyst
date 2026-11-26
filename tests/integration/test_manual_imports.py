@@ -82,3 +82,21 @@ def test_import_tri_benchmark(test_db, tmp_path):
     with session_scope() as s:
         tri = price_repo.load_benchmark(s, "NIFTY_50_TRI")
     assert float(tri.iloc[-1]) == pytest.approx(38100.0)
+
+
+def test_company_name_export(test_db, tmp_path, no_network):
+    """Current NSE 'CF-FR-equities' export: no SYMBOL column, matched by normalised company name."""
+    from workers.jobs.data_jobs import import_filing_dates
+
+    f = tmp_path / "CF-FR-equities.csv"
+    f.write_text(
+        '﻿"COMPANY NAME","AUDITED / UNAUDITED","CONSOLIDATED / NON-CONSOLIDATED","PERIOD","PERIOD ENDED",'
+        '"RELATING TO","Exchange Received Time","Exchange Dissemination Time"\n'
+        '"Synthetic Co. 12 Limited","Audited","Consolidated","Quarterly","31-Mar-2025","Fourth Quarter",'
+        '"14-May-2025 11:00:01","14-May-2025 11:00:30"\n'
+        '"Nobody Listed Ltd","Audited","Consolidated","Quarterly","31-Mar-2025","Fourth Quarter",'
+        '"14-May-2025 11:00:01","14-May-2025 11:00:30"\n', encoding="utf-8")
+    out = import_filing_dates([str(f)])
+    assert out["files"][0]["matched_by"] == {"symbol": 0, "company_name": 1}
+    assert out["unmatched_symbols"] == {"Nobody Listed Ltd": 1}
+    assert _published("SYM012", date(2025, 3, 31)) == (date(2025, 5, 14), "reported")   # before close -> same day

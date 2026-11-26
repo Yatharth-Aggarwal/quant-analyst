@@ -26,6 +26,8 @@ Two inputs can't be fetched automatically, because those sites need a normal bro
 
 Each CSV should have a *Date* column and a *Total Returns Index* column (other columns are ignored).
 
+**Partial history is safe.** A backtest uses a TRI only if it covers the backtest's whole window. Otherwise it falls back to the price index and says so in `benchmark_note`. The import prints a `warning` when the history starts after Jan 2016.
+
 ## Part B: actual result-filing dates from NSE
 
 **Range needed:** 1 Jan 2022 → today. The stored statements cover FY2022 → FY2026 (annual) and Mar-2025 → Sep-2026 (quarterly).
@@ -37,8 +39,19 @@ Each CSV should have a *Date* column and a *Total Returns Index* column (other c
    - If the page limits the range, download one **quarter at a time**: 01-Jan-2022 → 31-Mar-2022, 01-Apr-2022 → 30-Jun-2022, … up to today.
    - Results are filed 0–60 days after each quarter ends, so contiguous date chunks cover everything.
 5. Click **Download (.csv)** for each chunk and save it into `data/manual/filings/`.
+   - This export (`CF-FR-equities-…csv`) only contains results **filed up to about March 2025**.
 
-**What the importer needs:** a symbol column, the period end (*TO DATE* / *Period Ended*) and the broadcast timestamp (*BROADCAST DATE/TIME*, or a dissemination/submission time). A consolidated/standalone column is optional.
+### B2. Results filed from April 2025 onward: Integrated Filing
+From the March-2025 quarter, SEBI's *Integrated Filing* replaced the old financial-results filing, so newer results are on a different NSE page.
+1. On nseindia.com, go to **Corporate Filings → Integrated Filing**. Choose the **Financials** (Integrated Filing – Financial) tab, keep **Equity**, and leave the company box empty.
+2. Download **01-Apr-2025 → today**, in quarterly chunks if the range is limited.
+3. Save the files into the same `data/manual/filings/` folder. The importer reads every file in the folder and keeps the earliest filing per period.
+
+**What the importer needs:** a **symbol or company-name** column, the period end (*PERIOD ENDED* / *TO DATE*) and the public timestamp (*Exchange Dissemination Time* / *BROADCAST DATE/TIME*). A consolidated/standalone column is optional. Company names are matched after normalising them (case, punctuation, "Limited/Ltd", "&"). Ambiguous names are left unmatched rather than guessed.
+
+**Coverage check:** the import prints filings per quarter and lists `thin_quarters`. A quarter with far fewer filings than usual means a missing chunk.
+
+**Known gaps in the NSE equity results export:** insurers (LIC, SBI Life, HDFC Life, ICICI Lombard, GIC Re, New India Assurance, Star Health…) file in a separate format, REITs/InvITs aren't equities, and a company that filed under an old name may not match. Those statements keep estimated dates.
 
 **Fallback:** if a full-market download isn't possible, search company by company. The Nifty 500 names matter most. Saving one CSV per company into the same folder works too.
 

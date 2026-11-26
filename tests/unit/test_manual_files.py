@@ -69,3 +69,28 @@ def test_parse_index_history_multiple_files(tmp_path):
     assert list(df["date"]) == [date(2024, 12, 30), date(2024, 12, 31), date(2025, 1, 1)]
     assert df["close"].iloc[0] == pytest.approx(35000.10)
     assert stats["files"][0]["value"] == "Total Returns Index"
+
+
+def test_company_name_normalisation():
+    from data_engine.ingestion.filings import normalise_company
+
+    assert normalise_company("The New India Assurance Co. Ltd.") == normalise_company(
+        "New India Assurance Company Limited")
+    assert normalise_company("Larsen & Toubro Limited") == "larsen and toubro"
+    assert normalise_company(None) == ""
+
+
+def test_parse_company_name_export(tmp_path):
+    from data_engine.providers.manual_files import parse_financial_results
+
+    f = tmp_path / "cf.csv"
+    f.write_text('﻿"COMPANY NAME","CONSOLIDATED / NON-CONSOLIDATED","PERIOD","PERIOD ENDED",'
+                 '"Exchange Received Time","Exchange Dissemination Time"\n'
+                 '"Abc Limited","Non-Consolidated","Quarterly","30-Jun-2024","09-Aug-2024 22:19:00",'
+                 '"09-Aug-2024 22:19:33"\n', encoding="utf-8")
+    df, stats = parse_financial_results(f)
+    assert stats["columns_used"]["broadcast"] == "Exchange Dissemination Time"
+    assert stats["columns_used"]["period_end"] == "PERIOD ENDED"
+    r = df.iloc[0]
+    assert r.company == "Abc Limited" and pd.isna(r.symbol) and not r.consolidated
+    assert str(r.available_date.date()) == "2024-08-10"   # after the close -> next day

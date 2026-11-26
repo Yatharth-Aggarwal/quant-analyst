@@ -83,12 +83,17 @@ def available_date(broadcast: pd.Timestamp) -> pd.Timestamp | None:
 
 
 def parse_financial_results(path: str | Path) -> tuple[pd.DataFrame, dict]:
-    """NSE financial-results export -> [symbol, period_end, broadcast_at, available_date, consolidated,
-    audited, period_label, from_date]. Returns (frame, column mapping used)."""
+    """NSE financial-results export -> [symbol, company, period_end, broadcast_at, available_date,
+    consolidated, audited, period_label, from_date]. Returns (frame, column mapping used).
+
+    Older exports carry a SYMBOL column; the current "CF-FR-equities" export only has COMPANY NAME,
+    which the importer maps to instruments by normalised name. At least one of the two is required.
+    """
     df = read_table(path)
     cols = {_norm(c): c for c in df.columns}
     mapping = {
         "symbol": _find(cols, ("symbol",)),
+        "company": _find(cols, ("company", "name"), ("company",)),
         "period_end": _find(cols, ("to", "date"), ("period", "end"), ("period", "ended"), ("quarter", "end"),
                             exclude=("from", "broadcast", "dissemination", "submission", "receipt")),
         "broadcast": _find(cols, ("broadcast",), ("dissemination",), ("exchange", "received"), ("submission",),
@@ -98,22 +103,33 @@ def parse_financial_results(path: str | Path) -> tuple[pd.DataFrame, dict]:
         "period_label": _find(cols, ("period",), exclude=("end", "ended", "from", "to")),
         "from_date": _find(cols, ("from", "date")),
     }
-    missing = [k for k in ("symbol", "period_end", "broadcast") if mapping[k] is None]
+    missing = [k for k in ("period_end", "broadcast") if mapping[k] is None]
+    if mapping["symbol"] is None and mapping["company"] is None:
+        missing.insert(0, "symbol or company name")
     if missing:
         raise ValueError(f"{Path(path).name}: could not find column(s) {missing} in {list(df.columns)}")
+    def _text(col, upper=False):
+        if col is None:
+            return pd.Series(None, index=df.index, dtype=object)
+        v = df[col].fillna("").astype(str).str.strip()
+        v = v.str.upper() if upper else v
+        return v.where(~v.str.upper().isin(["", "NAN", "-"]), None)
+
     out = pd.DataFrame({
-        "symbol": df[mapping["symbol"]].astype(str).str.strip().str.upper(),
+        "symbol": _text(mapping["symbol"], upper=True),
+        "company": _text(mapping["company"]),
         "period_end": _dates(df[mapping["period_end"]]).dt.normalize(),
         "broadcast_at": _dates(df[mapping["broadcast"]]),
     })
-    cons = df[mapping["consolidated"]].fillna("").astype(str).str.strip().str.lower()         if mapping["consolidated"] else None
+    cons = (df[mapping["consolidated"]].fillna("").astype(str).str.strip().str.lower()
+            if mapping["consolidated"] else None)
     out["consolidated"] = (None if cons is None else
                            cons.map(lambda v: None if v in ("nan", "", "-") else not v.startswith(("non", "stand"))))
     out["audited"] = df[mapping["audited"]].astype(str).str.strip() if mapping["audited"] else None
     out["period_label"] = df[mapping["period_label"]].astype(str).str.strip() if mapping["period_label"] else None
     out["from_date"] = _dates(df[mapping["from_date"]]).dt.normalize() if mapping["from_date"] else pd.NaT
     out["available_date"] = out["broadcast_at"].map(available_date)
-    bad = out["symbol"].isin(["", "NAN"]) | out["period_end"].isna() | out["broadcast_at"].isna()
+    bad = (out["symbol"].isna() & out["company"].isna()) | out["period_end"].isna() | out["broadcast_at"].isna()
     stats = {"file": Path(path).name, "rows": int(len(out)), "unparseable_rows": int(bad.sum()),
              "columns_used": mapping}
     return out[~bad].reset_index(drop=True), stats

@@ -30,6 +30,7 @@ from data_engine.validation import (
 )
 from database.models import DailyPrice
 from database.repositories import fundamentals as fund_repo
+from database.repositories import instruments as inst_repo
 from database.repositories import prices as price_repo
 from database.repositories.system import ingestion_run, replace_open_issues
 from database.session import session_scope
@@ -238,7 +239,12 @@ def rebuild_corporate_actions(instrument_ids: list[int] | None = None) -> dict:
 
 def import_filing_dates(files: list[str], dry_run: bool = False) -> dict:
     """Actual result-filing timestamps from NSE 'Corporate Filings > Financial Results' CSV exports."""
-    from data_engine.ingestion.filings import apply_filing_dates, map_symbols, store_filings
+    from data_engine.ingestion.filings import (
+        apply_filing_dates,
+        map_company_names,
+        map_symbols,
+        store_filings,
+    )
     from data_engine.providers.manual_files import expand_paths, parse_financial_results
 
     files = [str(f) for f in expand_paths(files)]
@@ -249,22 +255,37 @@ def import_filing_dates(files: list[str], dry_run: bool = False) -> dict:
         except Exception as exc:  # renames are a nicety; continue without them
             h.error(f"symbol changes unavailable: {exc}")
             changes = {}
+        id_to_symbol = {v: k for k, v in inst_repo.symbol_map(s).items()}
         per_file, unmatched = [], {}
         stored = 0
+        broadcasts: list[pd.Series] = []
         for f in files:
             df, stats = parse_financial_results(f)
-            df["instrument_id"] = map_symbols(s, df["symbol"], changes)
+            ids = pd.Series(None, index=df.index, dtype=object)
+            has_sym = df["symbol"].notna()
+            if has_sym.any():
+                ids[has_sym] = map_symbols(s, df.loc[has_sym, "symbol"], changes)
+            by_name = ids.isna() & df["company"].notna()
+            if by_name.any():
+                ids[by_name] = map_company_names(s, df.loc[by_name, "company"])
+            stats["matched_by"] = {"symbol": int((has_sym & ids.notna()).sum()),
+                                   "company_name": int((by_name & ids.notna()).sum())}
+            df["instrument_id"] = ids
             miss = df[df["instrument_id"].isna()]
-            for sym in miss["symbol"].unique():
-                unmatched[sym] = unmatched.get(sym, 0) + int((miss["symbol"] == sym).sum())
-            df = df.dropna(subset=["instrument_id"])
-            stats.update(matched_rows=int(len(df)), symbols=int(df["symbol"].nunique()),
+            labels = miss["symbol"].fillna(miss["company"])
+            for lab, n in labels.value_counts().items():
+                unmatched[lab] = unmatched.get(lab, 0) + int(n)
+            df = df.dropna(subset=["instrument_id"]).copy()
+            df["symbol"] = df["symbol"].fillna(df["instrument_id"].astype(int).map(id_to_symbol))
+            stats.update(matched_rows=int(len(df)), instruments=int(df["instrument_id"].nunique()),
                          period_range=[str(df["period_end"].min().date()) if len(df) else None,
                                        str(df["period_end"].max().date()) if len(df) else None])
+            broadcasts.append(df["broadcast_at"])
             stored += store_filings(s, df, "nse_financial_results", pathlib.Path(f).name)
             per_file.append(stats)
         h.summary["files"] = per_file
         h.summary["filings_stored"] = stored
+        h.summary["coverage"] = filing_coverage(pd.concat(broadcasts) if broadcasts else pd.Series(dtype="datetime64[ns]"))
         h.summary["unmatched_symbols"] = dict(sorted(unmatched.items(), key=lambda kv: -kv[1])[:50])
         h.summary["apply"] = apply_filing_dates(s, dry_run=dry_run)
         if dry_run:
@@ -274,6 +295,25 @@ def import_filing_dates(files: list[str], dry_run: bool = False) -> dict:
                                   "the corrected dates, then the Phase 4 report") if not dry_run else \
             "dry run only: nothing was written"
         return dict(h.summary)
+
+
+BENCHMARK_HISTORY_FROM = "2016-01-01"  # backtests start Dec 2017; the regime model needs ~2 years before
+
+
+def filing_coverage(broadcast_at: pd.Series) -> dict:
+    """Filings per broadcast quarter; quarters far below the typical count usually mean a missing
+    download chunk (or a change of NSE filing format, as with Integrated Filing from 2025)."""
+    if broadcast_at.empty:
+        return {"per_quarter": {}, "thin_quarters": [], "warning": "no filings"}
+    per_q = broadcast_at.dt.to_period("Q").value_counts().sort_index()
+    full = pd.period_range(per_q.index.min(), pd.Timestamp.today().to_period("Q"), freq="Q")
+    per_q = per_q.reindex(full, fill_value=0)
+    typical = float(per_q.median())
+    thin = [str(q) for q, n in per_q.items() if n < 0.25 * typical and q != full[-1]]
+    return {"per_quarter": {str(q): int(n) for q, n in per_q.items()}, "thin_quarters": thin,
+            "warning": (f"few filings in {', '.join(thin)}: download those periods (from April 2025 NSE "
+                        "publishes results under Corporate Filings > Integrated Filing > Financials); see "
+                        "docs/guides/data-downloads.md Part B") if thin else None}
 
 
 def import_benchmark_files(index_code: str, files: list[str]) -> dict:
@@ -288,6 +328,12 @@ def import_benchmark_files(index_code: str, files: list[str]) -> dict:
         h.add(n)
         gaps = pd.Series(pd.to_datetime(df["date"])).diff().dt.days
         stats["largest_gap_days"] = int(gaps.max()) if len(gaps.dropna()) else None
+        first = pd.Timestamp(df["date"].min()) if len(df) else None
+        stats["warning"] = None
+        if first is None or first > pd.Timestamp(BENCHMARK_HISTORY_FROM) + pd.Timedelta(days=31):
+            stats["warning"] = (f"history starts {first.date() if first is not None else 'nowhere'}; backtests only use "
+                                f"this benchmark once it covers their whole window: download from "
+                                f"{BENCHMARK_HISTORY_FROM} (docs/guides/data-downloads.md Part A)")
         h.summary.update(stats)
     try:
         from workers.jobs.backtest_jobs import reset_context
