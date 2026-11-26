@@ -75,10 +75,11 @@ For a quick smoke run, add `-s RELIANCE -s TCS -s HDFCBANK -s INFY -s ITC` to `b
 .venv/Scripts/qa backtest-grid                       # rebalance W/M/Q x top 10/20/30/50 x equal/inverse-vol
 .venv/Scripts/qa factor-research                     # rank IC, quintiles, drop-one, sector concentration
 .venv/Scripts/qa walk-forward --variant price_only   # out-of-sample: doc vs equal vs robust IC weights
-.venv/Scripts/qa import-benchmark NIFTY_50_TRI -f nifty50_tri.csv   # optional: TRI from niftyindices.com
+.venv/Scripts/qa import-benchmark NIFTY_50_TRI -f data/manual/tri/nifty50   # TRI (browser download)
+.venv/Scripts/qa import-filing-dates -f data/manual/filings --dry-run       # actual NSE filing dates
 ```
 
-The method and its limitations are described in [docs/quant_methodology/backtesting.md](docs/quant_methodology/backtesting.md).
+The method and its limitations are described in [docs/quant_methodology/backtesting.md](docs/quant_methodology/backtesting.md). How to download TRI benchmarks and actual filing dates is in [docs/guides/data-downloads.md](docs/guides/data-downloads.md).
 
 ### Scheduling
 

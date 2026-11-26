@@ -138,5 +138,8 @@ def dataset_fingerprint(session: Session) -> dict:
                                func.max(DailyPrice.ingested_at))).one()
     a = session.execute(select(func.count(), func.max(CorporateAction.ingested_at))).one()
     f = session.execute(text("SELECT count(*), max(computed_at) FROM adjustment_factors")).one()
-    return {"price_rows": p[0], "price_first": p[1], "price_last": p[2], "price_ingested_max": p[3],
+    pit = dict(session.execute(text("SELECT pit_quality, count(*) FROM financial_statements GROUP BY 1")).all())
+    filings = session.execute(text("SELECT count(*), max(ingested_at) FROM financial_filings")).one()
+    return {"fundamentals_by_pit_quality": {k: int(v) for k, v in pit.items()},
+            "filings": filings[0], "filings_ingested_max": filings[1],"price_rows": p[0], "price_first": p[1], "price_last": p[2], "price_ingested_max": p[3],
             "actions": a[0], "actions_ingested_max": a[1], "factors": f[0], "factors_computed_max": f[1]}

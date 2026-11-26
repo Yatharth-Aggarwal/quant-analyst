@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import pathlib
 from datetime import date, timedelta
 
 import pandas as pd
@@ -230,3 +231,68 @@ def rebuild_corporate_actions(instrument_ids: list[int] | None = None) -> dict:
         h.summary["adjustment_factors"] = rebuild_adjustment_factors(s, instrument_ids)
         h.summary["instruments"] = len(instrument_ids)
         return dict(h.summary)
+
+
+# ------------------------------------------------------------------ manual downloads (browser exports)
+
+
+def import_filing_dates(files: list[str], dry_run: bool = False) -> dict:
+    """Actual result-filing timestamps from NSE 'Corporate Filings > Financial Results' CSV exports."""
+    from data_engine.ingestion.filings import apply_filing_dates, map_symbols, store_filings
+    from data_engine.providers.manual_files import expand_paths, parse_financial_results
+
+    files = [str(f) for f in expand_paths(files)]
+
+    with session_scope() as s, ingestion_run(s, "import_filing_dates", {"files": files, "dry_run": dry_run}) as h:
+        try:
+            changes = _nse().fetch_symbol_changes()
+        except Exception as exc:  # renames are a nicety; continue without them
+            h.error(f"symbol changes unavailable: {exc}")
+            changes = {}
+        per_file, unmatched = [], {}
+        stored = 0
+        for f in files:
+            df, stats = parse_financial_results(f)
+            df["instrument_id"] = map_symbols(s, df["symbol"], changes)
+            miss = df[df["instrument_id"].isna()]
+            for sym in miss["symbol"].unique():
+                unmatched[sym] = unmatched.get(sym, 0) + int((miss["symbol"] == sym).sum())
+            df = df.dropna(subset=["instrument_id"])
+            stats.update(matched_rows=int(len(df)), symbols=int(df["symbol"].nunique()),
+                         period_range=[str(df["period_end"].min().date()) if len(df) else None,
+                                       str(df["period_end"].max().date()) if len(df) else None])
+            stored += store_filings(s, df, "nse_financial_results", pathlib.Path(f).name)
+            per_file.append(stats)
+        h.summary["files"] = per_file
+        h.summary["filings_stored"] = stored
+        h.summary["unmatched_symbols"] = dict(sorted(unmatched.items(), key=lambda kv: -kv[1])[:50])
+        h.summary["apply"] = apply_filing_dates(s, dry_run=dry_run)
+        if dry_run:
+            s.rollback()  # staged filings were only used to preview the matches
+        h.add(h.summary["apply"]["rows_updated"])
+        h.summary["next_step"] = ("re-run `qa score-history --start 2022-06-01 --overwrite` so historical scores use "
+                                  "the corrected dates, then the Phase 4 report") if not dry_run else \
+            "dry run only: nothing was written"
+        return dict(h.summary)
+
+
+def import_benchmark_files(index_code: str, files: list[str]) -> dict:
+    """Index history (e.g. Nifty 50 TRI) from one or more niftyindices.com CSV exports."""
+    from data_engine.providers.manual_files import parse_index_history
+
+    df, stats = parse_index_history(files)
+    df["open"] = df["high"] = df["low"] = df["close"]
+    df["volume"] = None
+    with session_scope() as s, ingestion_run(s, "import_benchmark", {"index_code": index_code, "files": files}) as h:
+        n = price_repo.upsert_benchmark(s, index_code, df, "user_import")
+        h.add(n)
+        gaps = pd.Series(pd.to_datetime(df["date"])).diff().dt.days
+        stats["largest_gap_days"] = int(gaps.max()) if len(gaps.dropna()) else None
+        h.summary.update(stats)
+    try:
+        from workers.jobs.backtest_jobs import reset_context
+
+        reset_context()
+    except Exception:
+        pass
+    return {"index_code": index_code, "rows_upserted": n, **stats}

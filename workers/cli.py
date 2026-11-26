@@ -175,12 +175,32 @@ def walk_forward(variant: str = typer.Option("price_only", help="price_only | fu
 
 
 @app.command("import-benchmark")
-def import_benchmark(index_code: str = typer.Argument(..., help="e.g. NIFTY_50_TRI"),
-                     file: str = typer.Option(..., "--file", "-f", help="CSV downloaded from niftyindices.com")) -> None:
+def import_benchmark(index_code: str = typer.Argument(..., help="NIFTY_50_TRI or NIFTY_500_TRI"),
+                     files: list[str] = typer.Option(..., "--file", "-f",
+                                                     help="niftyindices.com CSV export(s); repeat -f per file")) -> None:
     """Import an index history (e.g. Nifty 50 / 500 TRI) to use as the backtest benchmark."""
-    from workers.jobs.backtest_jobs import import_benchmark as job
+    from workers.jobs.data_jobs import import_benchmark_files
 
-    _print(job(index_code, file))
+    try:
+        _print(import_benchmark_files(index_code, files))
+    except (FileNotFoundError, ValueError) as exc:
+        typer.secho(f"import-benchmark: {exc}. See docs/guides/data-downloads.md (Part A).", fg="red", err=True)
+        raise typer.Exit(1) from exc
+
+
+@app.command("import-filing-dates")
+def import_filing_dates(files: list[str] = typer.Option(..., "--file", "-f",
+                                                        help="NSE financial-results CSV export(s); repeat -f"),
+                        dry_run: bool = typer.Option(False, help="parse + match + report, write nothing")) -> None:
+    """Replace estimated statement publication dates with actual NSE filing timestamps."""
+    from workers.jobs.data_jobs import import_filing_dates as job
+
+    try:
+        _print(job(files, dry_run))
+    except (FileNotFoundError, ValueError) as exc:
+        typer.secho(f"import-filing-dates: {exc}. See docs/guides/data-downloads.md (Part B).", fg="red",
+                    err=True)
+        raise typer.Exit(1) from exc
 
 
 @app.command("validate")

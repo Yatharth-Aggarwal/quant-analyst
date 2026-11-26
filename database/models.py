@@ -177,6 +177,31 @@ class FinancialStatement(Base):
     ingested_at: Mapped[datetime] = _now()
 
 
+class FinancialFiling(Base):
+    """Actual exchange filing / broadcast timestamps of financial results (point-in-time truth).
+
+    ``available_date`` is the first date a decision may use the result: the broadcast date when
+    released before the 15:30 IST close, otherwise the next day.
+    """
+
+    __tablename__ = "financial_filings"
+    __table_args__ = (UniqueConstraint("instrument_id", "period_end", "broadcast_at", "consolidated"),
+                      Index("ix_filings_lookup", "instrument_id", "period_end"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    broadcast_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)  # exchange time (IST, naive)
+    available_date: Mapped[date] = mapped_column(Date, nullable=False)
+    consolidated: Mapped[bool | None] = mapped_column(Boolean)
+    audited: Mapped[str | None] = mapped_column(String(32))
+    period_label: Mapped[str | None] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_file: Mapped[str | None] = mapped_column(String(256))
+    ingested_at: Mapped[datetime] = _now()
+
+
 # ------------------------------------------------------------------ quant
 
 

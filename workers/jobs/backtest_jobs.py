@@ -504,30 +504,3 @@ def walk_forward(variant: str = "price_only", train_months: int | None = None, t
                                                        ctx.code_version)
     out["data_quality"] = dq
     return out
-
-
-# ------------------------------------------------------------------ benchmark import
-
-
-def import_benchmark(index_code: str, path: str) -> dict:
-    """Import an index history CSV (e.g. Nifty 50 TRI downloaded from niftyindices.com).
-
-    Accepts any CSV with a date column and one value column (prefers names containing
-    'total return', then 'close')."""
-    df = pd.read_csv(path)
-    cols = {c.lower().strip(): c for c in df.columns}
-    dcol = next((cols[c] for c in cols if "date" in c), None)
-    vcol = next((cols[c] for c in cols if "total" in c and "return" in c), None) or \
-        next((cols[c] for c in cols if "close" in c), None)
-    if dcol is None or vcol is None:
-        raise ValueError(f"could not find date / value columns in {list(df.columns)}")
-    out = pd.DataFrame({"date": pd.to_datetime(df[dcol], dayfirst=True, errors="coerce").dt.date,
-                        "close": pd.to_numeric(df[vcol].astype(str).str.replace(",", ""), errors="coerce")})
-    out = out.dropna().drop_duplicates("date").sort_values("date")
-    out["open"] = out["high"] = out["low"] = out["close"]
-    out["volume"] = None
-    with session_scope() as s:
-        n = price_repo.upsert_benchmark(s, index_code, out, "user_import")
-    reset_context()
-    return {"index_code": index_code, "rows": n, "first": str(out["date"].min()), "last": str(out["date"].max()),
-            "value_column": vcol}

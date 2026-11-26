@@ -1,0 +1,71 @@
+from datetime import date
+
+import pandas as pd
+import pytest
+
+from data_engine.providers.manual_files import available_date, parse_financial_results, parse_index_history
+
+NSE_EXPORT = (
+    '"SYMBOL","COMPANY NAME","AUDITED / UNAUDITED","CUMULATIVE / NON-CUMULATIVE",'
+    '"CONSOLIDATED / NON-CONSOLIDATED","IND AS/ NON IND AS","PERIOD","RELATING TO","FINANCIAL YEAR",'
+    '"FROM DATE","TO DATE","BROADCAST DATE/TIME","XBRL"\n'
+    '"TCS","Tata Consultancy Services Limited","Audited","Non-cumulative","Consolidated","Ind-AS",'
+    '"Quarterly","Fourth Quarter","2024-2025","01-Jan-2025","31-Mar-2025","10-Apr-2025 16:05:21","link"\n'
+    '"TCS","Tata Consultancy Services Limited","Audited","Non-cumulative","Non-Consolidated","Ind-AS",'
+    '"Quarterly","Fourth Quarter","2024-2025","01-Jan-2025","31-Mar-2025","10-Apr-2025 16:05:21","link"\n'
+    '"INFY","Infosys Limited","Unaudited","Non-cumulative","Consolidated","Ind-AS",'
+    '"Quarterly","First Quarter","2025-2026","01-Apr-2025","30-Jun-2025","17-Jul-2025 15:10:00","link"\n'
+    '"BAD","Broken row","","","","","","","","","","",""\n'
+)
+
+
+def test_available_date_market_close_rule():
+    assert available_date(pd.Timestamp("2025-07-17 15:10")) == pd.Timestamp("2025-07-17")   # before close
+    assert available_date(pd.Timestamp("2025-04-10 16:05")) == pd.Timestamp("2025-04-11")   # after close
+    assert available_date(pd.Timestamp("2025-04-10 15:30")) == pd.Timestamp("2025-04-11")   # at close
+    assert available_date(pd.Timestamp("2025-04-10")) == pd.Timestamp("2025-04-11")         # no time: conservative
+
+
+def test_parse_nse_financial_results(tmp_path):
+    f = tmp_path / "results.csv"
+    f.write_text(NSE_EXPORT, encoding="utf-8")
+    df, stats = parse_financial_results(f)
+    assert stats["unparseable_rows"] == 1 and len(df) == 3
+    assert stats["columns_used"]["period_end"] == "TO DATE"
+    assert stats["columns_used"]["broadcast"] == "BROADCAST DATE/TIME"
+    tcs = df[df.symbol == "TCS"]
+    assert set(tcs["consolidated"]) == {True, False}
+    assert (tcs["period_end"] == pd.Timestamp("2025-03-31")).all()
+    assert (tcs["available_date"] == pd.Timestamp("2025-04-11")).all()
+    infy = df[df.symbol == "INFY"].iloc[0]
+    assert infy["available_date"] == pd.Timestamp("2025-07-17")
+
+
+def test_parse_alternative_column_names(tmp_path):
+    f = tmp_path / "alt.csv"
+    f.write_text("Symbol,Period Ended,Exchange Dissemination Time,Consolidated / Standalone\n"
+                 "HDFCBANK,30-Sep-2025,18-Oct-2025 14:00:00,Standalone\n", encoding="utf-8")
+    df, stats = parse_financial_results(f)
+    assert df.iloc[0]["period_end"] == pd.Timestamp("2025-09-30")
+    assert df.iloc[0]["consolidated"] is False or df.iloc[0]["consolidated"] == False  # noqa: E712
+    assert df.iloc[0]["available_date"] == pd.Timestamp("2025-10-18")
+
+
+def test_parse_missing_columns_is_explicit(tmp_path):
+    f = tmp_path / "wrong.csv"
+    f.write_text("Name,Value\nx,1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="could not find column"):
+        parse_financial_results(f)
+
+
+def test_parse_index_history_multiple_files(tmp_path):
+    a = tmp_path / "tri_2024.csv"
+    b = tmp_path / "tri_2025.csv"
+    a.write_text('"Index Name","Date","Total Returns Index"\n"NIFTY 50","30 Dec 2024","35,000.10"\n'
+                 '"NIFTY 50","31 Dec 2024","35,100.25"\n', encoding="utf-8")
+    b.write_text('Index Name,Date,Total Returns Index\nNIFTY 50,31-Dec-2024,35100.25\nNIFTY 50,01-Jan-2025,35200\n',
+                 encoding="utf-8")
+    df, stats = parse_index_history([a, b])
+    assert list(df["date"]) == [date(2024, 12, 30), date(2024, 12, 31), date(2025, 1, 1)]
+    assert df["close"].iloc[0] == pytest.approx(35000.10)
+    assert stats["files"][0]["value"] == "Total Returns Index"
