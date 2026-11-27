@@ -171,7 +171,7 @@ def portfolio_tests(defn, ctx1, ctx2, data, preds, folds, valid_ids) -> dict:
     med_c = float(np.nanmedian([g["combined_ir"] for g in grid]))
     med_q = float(np.nanmedian([g["v1_ir"] for g in grid]))
     keys = ["start", "end", "years", "cagr", "volatility", "sharpe", "max_drawdown", "information_ratio",
-            "tracking_error", "alpha", "annual_turnover", "cost_drag_annual", "year", "regime"]
+            "tracking_error", "alpha", "annual_turnover", "cost_drag_annual", "by_year", "by_regime"]
     return {"fold_returns": {"combined": fr_c, "v1_top20": fr_q}, "folds_won": wins, "folds_compared": len(fr_c),
             "most_folds": wins > len(fr_c) / 2, "grid": grid,
             "grid_median_ir": {"combined": med_c, "v1_top20": med_q}, "grid_median_better": med_c > med_q,
