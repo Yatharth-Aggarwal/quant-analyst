@@ -149,8 +149,127 @@ ML is **accepted as a candidate** only if **all** of the following hold. Accepte
 
 ---
 
-## Results
-*(empty until the implementation runs; appended, never edited above)*
+## Results (study run 2026-11-27; code `c584627`; protocol hash `bb6563626318c067`; scikit-learn 1.9.1)
+**Where the outputs are.**
+- Run with `qa ml-study` (or `python -m workers.jobs.ml_jobs`). Results are in `data/logs/ml_price_v1.json` and research record `ml_price_v1`.
+- Predictions are in `data/ml/ml_price_v1/bb6563626318c067/`. Combined rankings are in `data/ml/combined_v1/bb6563626318c067/`, marked `not_accepted`.
 
-## Deviations
-*(none)*
+**Inputs.**
+- The run used the frozen `quant_baseline_v1` inputs, after every digest was checked.
+- The dataset has 213,317 stock-weeks on 469 dates (2017-12-01 → 2026-11-20). No target uses a session after 2026-11-20.
+- Two runs gave identical results on every decision quantity.
+
+### Residual-IC tests (month-end evaluation dates, the 11 valid folds, 66 months each)
+| Test | Residual IC | NW t | one-sided p | Holm p | Raw IC of p (t) | v1 IC (t) | mean ρ(p, q1) | Passes |
+|---|---|---|---|---|---|---|---|---|
+| **GB-21** (primary) | 0.044 | **3.12** | 0.0009 | 0.004 | 0.049 (3.36) | 0.022 (1.54) | 0.22 | ✓ |
+| GB-63 | 0.059 | 2.81 | 0.0024 | 0.007 | 0.073 (4.24) | 0.035 (2.06) | 0.34 | ✓ |
+| RL-21 | 0.027 | 1.44 | 0.075 | 0.149 | 0.032 (1.58) | 0.022 (1.54) | 0.37 | ✗ |
+| RL-63 | 0.036 | 1.30 | 0.097 | 0.149 | 0.043 (1.64) | 0.035 (2.06) | 0.50 | ✗ |
+
+- **Folds.** Every test had 11 valid folds out of 12. Fold 12 (2026 H2) had too few usable dates, as anticipated above.
+- **Candidate.** The candidate, by the fixed order, is **GB-21**.
+- **Reproduction flag.** No model "mostly reproduces the quant score": every mean ρ(p, q1) is at most 0.50.
+- **Residual IC by fold, GB-21.** −0.014, 0.052, 0.034, 0.085, 0.062, −0.027, 0.127, 0.001, 0.055, 0.081, 0.027 (positive in 9 of 11).
+
+### Decision rule for the candidate GB-21: **NOT ACCEPTED**
+| Criterion | Result | |
+|---|---|---|
+| 1. Validity: purge checks | all four tests pass | ✓ |
+| 1. Validity: shuffled-target control (seed 0) | residual-IC t = **−2.03**; the rule requires \|t\| < 2 | **✗** |
+| 2. At least 8 valid folds | 11 | ✓ |
+| 3. Residual IC: t ≥ 2 and Holm p < 0.05 | t 3.12, Holm p 0.004 | ✓ |
+| 4. Combined beats v1 top 20 in more than half the folds | **4 of 11** | **✗** |
+| 5. Combined grid median IR strictly above v1's | **0.685 vs 0.710** | **✗** |
+
+**Consequences.**
+- ML `ml_price_v1` is **not accepted**. No combined ranking is promoted, and v1 stays the default model.
+- Criteria 4 and 5 fail independently of the control, so the verdict does not hinge on the borderline control result.
+
+### Portfolios over the test period (2021-01-01 → 2026-11-26, top 20, monthly, equal weight, after costs; benchmark Nifty 50 TRI)
+| Strategy | CAGR | Sharpe | MaxDD | IR | Turnover | Cost drag |
+|---|---|---|---|---|---|---|
+| **combined_v1** (0.5·q1 + 0.5·p) | 20.2% | 0.73 | −32.2% | 0.54 | 6.6× | 3.5% |
+| **v1_top20** (comparator) | 20.8% | 0.70 | −30.9% | 0.53 | 5.4× | 3.0% |
+| ML only (reported, not decisive) | 21.1% | 0.74 | −32.2% | 0.57 | 8.0× | 4.4% |
+| combined on v2 (secondary) | 24.6% | 0.90 | −29.0% | 0.77 | 6.5× | 3.7% |
+| v2_top20 (secondary) | 22.8% | 0.81 | −30.7% | 0.67 | 5.6× | 3.1% |
+
+**By fold, combined vs v1.**
+
+| Fold | Combined | v1 |
+|---|---|---|
+| 2021 H1 | 45.3% | 46.9% |
+| 2021 H2 | 11.2% | 28.5% |
+| 2022 H1 | −22.2% | −14.8% |
+| 2022 H2 | 19.4% | 14.9% |
+| 2023 H1 | 11.8% | 12.6% |
+| 2023 H2 | 39.3% | 39.6% |
+| 2024 H1 | 21.1% | 15.5% |
+| 2024 H2 | 7.4% | −1.3% |
+| 2025 H1 | −15.7% | −15.3% |
+| 2025 H2 | −2.1% | −1.5% |
+| 2026 H1 | 7.1% | 2.0% |
+
+**By calendar year, combined vs v1.**
+
+| Year | Combined | v1 |
+|---|---|---|
+| 2021 | 61.6% | 88.7% |
+| 2022 | −7.2% | −2.2% |
+| 2023 | 55.7% | 57.1% |
+| 2024 | 30.0% | 14.0% |
+| 2025 | −17.4% | −16.6% |
+| 2026 (to 26 Nov) | 18.1% | 10.4% |
+
+**By regime, annualised, combined vs v1.**
+
+| Regime | Combined | v1 |
+|---|---|---|
+| Bearish | 7.1% | −23.8% |
+| Bullish | 31.5% | 30.2% |
+| Sideways | 8.3% | 30.9% |
+
+**Grid of IR, combined vs v1** (top N × rebalance; equal-weight / inverse-vol where they differ):
+
+| | Monthly | Quarterly |
+|---|---|---|
+| Top 10 | 0.56 vs 1.09 | 0.69 vs 0.71 |
+| Top 20 | 0.54 vs 0.53; 0.47 vs 0.66 | 0.64 vs 0.59; 0.69 vs 0.77 |
+| Top 30 | 0.68 vs 0.66; 0.68 vs 0.77 | 0.80 vs 0.52; 0.87 vs 0.71 |
+| Top 50 | 0.80 vs 0.73; 0.83 vs 0.85 | 0.98 vs 0.40; 1.04 vs 0.55 |
+
+At top 10, equal weight and inverse-volatility are identical: the 10% position cap forces equal weights.
+
+**Permutation importance, GB-21, mean over the valid test folds.**
+- Highest: `sector_relative_6m` 0.0042, `volatility_1y` 0.0028, `ret_1m` 0.0016, `regime_bullish` 0.0014, `dist_52w_high` 0.0011.
+- Close to zero or negative: `var_95`, `macd_hist_norm`, `beta_1y`, `mom_12_1`.
+
+### What this means
+- **What the ML found.** The gradient-boosting model finds information that neither quant rank contains, in IC terms: residual IC t 3.1 at 21 days and 2.8 at 63 days, both significant after the Holm correction. It is not a copy of the quant score: ρ(p, q1) is only 0.22.
+- **Why that isn't enough.** The fixed 50/50 blend does **not** turn this into better top-20 portfolios. Combined lost to v1 in 7 of 11 folds, and its grid median IR is lower.
+- **Not grounds for promotion.** The ML-only and v2-combined results look better, but they are reported only. Under the rule, standalone promise is not grounds for promotion.
+- **Post-hoc observations, not used for any decision.**
+  - The grid suggests the ML information is spread across the cross-section rather than concentrated in the top names: combined does better at top 30/50 and quarterly, and worse at top 10.
+  - The combined portfolio did far better in bearish regimes and worse in sideways ones.
+  - Both observations are hypotheses for a *new* pre-registration, testable only on data after the freeze.
+- **No re-runs on this history.** Nothing is re-run here with other features, models, settings, blend weights or seeds.
+
+## Deviations and clarifications (recorded; none changes a decision quantity)
+1. **Feature percentiles are taken among the eligible-in-both stocks at *t*,** not among those with a defined target.
+   - Whether a target is defined depends on trading after *t*, so it must not enter a feature.
+   - The fitted target and every evaluation percentile (p, q1, q2, and the residual IC) use the target-defined sample, as registered.
+   - The combined backtest trades all eligible-in-both stocks; requiring a target there would be look-ahead.
+2. **Predictions are made on every weekly test date,** not only month-ends.
+   - The backtest needs signals on the first test snapshot (2021-01-01) and on the quarterly grid dates.
+   - Evaluation uses month-end dates only, as registered.
+3. **Storage.** The parquet stores under `data/ml/` are the system of record for now. A database table is deferred until predictions are served by the API.
+4. **Reporting bug, fixed before this write-up.** The by-year and by-regime breakdowns were missing from the first run, because of a key-name bug. The fix re-ran the whole study, and every decision quantity was identical.
+5. **BLAS pinned to one thread** (`OPENBLAS_NUM_THREADS=1`), because per-thread buffers exhausted memory. Results do not depend on it.
+6. **Protocol flaw: a single-seed control.**
+   - Under a true null, a single permuted run reaches |t| ≥ 2 about 5% of the time, so one seed is a noisy gate.
+   - A **post-hoc diagnostic** re-ran the control with seeds 1–10 (`data/logs/ml_price_v1_control_diagnostic.json`; `workers/jobs/ml_control_diagnostic.py`). It is not used for any decision.
+     - Mean t was −0.57 (sd 0.93), and 1 of 10 runs reached |t| ≥ 2 (seed 6, −2.21).
+     - No run was strongly positive, which is what leakage would produce.
+   - **Unexplained.** 10 of the 11 control runs (seed 0 and seeds 1–10) are negative. That is unusual (sign test p ≈ 0.01), because a per-date permutation gives zero expected IC.
+   - **Next step.** This should be investigated before the next ML pre-registration. That pre-registration should use a multi-seed control: for example, 20 seeds, with the mean t's confidence interval required to contain 0.

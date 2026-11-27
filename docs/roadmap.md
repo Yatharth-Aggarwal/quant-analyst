@@ -21,7 +21,7 @@ The platform should answer five questions:
 | 3. Screener & research dashboard | 8–10 | ✅ core built (saved screens / watchlists / comparison pending) | [phase-3](plans/phase-3-dashboard.md) |
 | — `multi_factor_v2` (separately versioned model) | — | ✅ pre-registered study done; v2 **not accepted**, frozen and forward-tracked beside v1 (reviews 2027-05-27 / 2027-11-27) | [multi-factor-v2](plans/multi-factor-v2.md) |
 | — 4.5 Frozen quantitative baseline | — | ✅ `quant_baseline_v1` frozen and verified bit-identical (`qa baseline verify`); bear overlay documented | [phase-4.5](plans/phase-4.5-baseline.md) |
-| 5. Machine learning | 15–18 | evaluation **pre-registered** (price-based ML first; fundamentals exploratory); implementation not started | [phase-5 pre-registration](plans/phase-5-ml-preregistration.md) |
+| 5. Machine learning | 15–18 | 5a price-based ML run as pre-registered: `ml_price_v1` **not accepted** (significant residual IC, but the combined ranking failed the fold and grid tests and the shuffled control was borderline); v1 stays default | [phase-5 pre-registration + results](plans/phase-5-ml-preregistration.md) |
 | 6. AI Quant Analyst | 19–21 | planned | — |
 | 7. Hardening & release | 22–24 | planned | — |
 
