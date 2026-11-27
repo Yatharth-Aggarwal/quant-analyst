@@ -26,7 +26,11 @@ This repository implements **Phases 1–4** of the platform roadmap: data and qu
   - market regime
   - Phase 4 strategy results against the Nifty 50 TRI
 
-Next: `multi_factor_v2` (a separately versioned model, validated out of sample), then ML (Phase 5) and the AI analyst (Phase 6).
+- **`multi_factor_v2`:** a separately versioned candidate model with a pre-registered study ([design, results and verdict](docs/plans/multi-factor-v2.md); run with `python -m workers.jobs.v2_study`).
+  - The study did not accept v2, so v1 stays the default.
+  - v2 is frozen and scored nightly beside v1 for forward comparison.
+
+Next: ML (Phase 5), then the AI analyst (Phase 6).
 
 > Research and analytics only. No order execution. Outputs are quantitative research, not investment advice.
 

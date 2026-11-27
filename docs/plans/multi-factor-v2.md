@@ -98,6 +98,16 @@ v2 is therefore **not accepted**. v1 stays the default. v2 is frozen as `config/
 
    So the score changes look robust across portfolio configurations, and the acceptance failure comes from the overlay. Because this was found after seeing the results, it cannot justify changing the verdict.
 3. **The changes do not add up.** T alone (IR 0.59) beat every combination, so S and Q1 dilute it. Picking "T only" now would be choosing the best result after the fact, so it is not done.
+4. **Implementation bug in the research rescoring, found and fixed 2026-11-27 after the study.**
+   - **The bug.** The pre-registration says variants are rescored "with the production scoring code". `score_frame` instead took eligibility unchanged from the v1 snapshot. Production eligibility also drops a stock whose overall score cannot be formed (`insufficient_score_coverage`), and that test depends on the weights.
+   - **Effect.** A variant that sets technical to weight 0 (T, and so v2) could not admit stocks that v1 had excluded only for coverage.
+   - **How it was found.** The nightly v2 history (470 weekly snapshots, built by the production pipeline) was cross-checked against the research rescoring of the v1 raw factors. Sub-scores and overall agreed exactly (max difference 0.0), but 11 stock-dates out of about 234,500 were eligible in production and not in the research panel. Those 11 shifted ranks on 11 dates.
+   - **Fix.** The research rescoring now keeps only the model-independent eligibility reasons (history, liquidity, price age, data quality) and re-applies the coverage test on the rescored overall. A regression test is in `tests/unit/test_variants.py`.
+   - **Checks after the fix.** Production and research agree on every score, rank, eligibility flag and reason across all 469 shared dates, and the v1 identity check still holds.
+   - **Re-run of the study, unchanged code otherwise.** Every decision is the same (S, T, Q1 and B adopted; Q2 rejected), and so is the verdict (not accepted). The proposed config is byte-identical, and v2's headline numbers are unchanged to four decimals.
+   - **Numbers that moved.** T's long-window IR went 0.5926 → 0.5928 and its IC t-statistic 3.37 → 3.37. v2's grid median IR went **0.353 → 0.359** (long; v1 0.391) and **0.606 → 0.593** (fundamental; v1 0.586).
+   - **Post-hoc diagnostic (no overlay), re-run.** Headline IR is unchanged. Grid median IR went 0.529 → **0.524** (long) and 0.777 → **0.769** (fundamental), so the conclusion under deviation 2 stands.
+   - **Where the outputs are.** The original outputs are kept in `data/logs/v2_study_original/`. The re-run replaced `data/logs/v2_study.json` and the `v2_study` research record.
 
 ### What this means
 - The nightly v2 **score** is exactly S + T + Q1. The overlay is a portfolio rule, not part of the score, so forward tracking tests the score changes directly.
