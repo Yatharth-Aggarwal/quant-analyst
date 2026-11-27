@@ -29,6 +29,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.2", "pytest-cov>=5.0", "ruff>=0.5"]
+ml = ["scikit-learn>=1.9.1,<1.10"]   # Phase 5a; the exact version is recorded with every run
 
 [project.scripts]
 qa = "workers.cli:app"

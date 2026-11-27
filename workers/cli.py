@@ -232,6 +232,15 @@ def coverage() -> None:
         _print(freshness(s))
 
 
+@app.command("ml-study")
+def ml_study(save: bool = typer.Option(True, help="also save a research record")) -> None:
+    """Run the pre-registered Phase 5a price-based ML study on the frozen baseline inputs."""
+    from workers.jobs.ml_jobs import study
+
+    res = study(save=save)
+    _print({"decision": res["decision"], "criteria": res["criteria"], "holm": res["holm"]})
+
+
 baseline_app = typer.Typer(add_completion=False, help="Frozen quantitative baseline (Phase 4.5)")
 app.add_typer(baseline_app, name="baseline")
 

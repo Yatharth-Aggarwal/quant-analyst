@@ -63,6 +63,16 @@ There are two independent questions, and they are reported separately:
 - a FAIL on a result changed by 1e-12;
 - a FAIL on a tampered frozen input.
 
+## Backup and restore
+- **What's at risk.** Re-running `qa baseline verify` needs two things that are not in git: the frozen inputs, and the 938 snapshot files inside the window.
+- **The archive.** `data/backups/quant_baseline_v1.tar` (258 MB, 943 files) holds those files, together with the definition, the lock and a `quant_baseline_v1.SHA256SUMS` manifest.
+  - The tar's SHA-256 starts `a0dcf06710775d2d`.
+  - It sits on the same disk as the project, so **keep a copy off the machine** (an external drive or cloud storage).
+- **Restore.**
+  1. Extract the archive at the project root. The paths inside are relative to the root.
+  2. Check the files with `sha256sum -c quant_baseline_v1.SHA256SUMS`.
+  3. Run `qa baseline verify`.
+
 ## The bear-market overlay
 - **Purpose.** Phase 4 found that every price sub-score has negative IC in bearish regimes, and that top-20 drawdowns reach −45% to −50%. The overlay is a **portfolio rule, not part of any score**. It cuts equity exposure when the market regime is bearish, and it does not try to predict which stocks do well.
 - **Rule** (pre-registered in `docs/plans/multi-factor-v2.md`; nothing tuned).
