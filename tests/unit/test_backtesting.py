@@ -279,3 +279,30 @@ def test_monthly_backtest_invests_at_first_snapshot():
     assert rebalance_signal_dates(list(snaps), "M", invest_at_start=True)[0] == pd.Timestamp("2023-06-02")
     # a start that is already a period end is not duplicated
     assert len(rebalance_signal_dates(list(snaps[2:]), "M", invest_at_start=True)) == 2
+
+
+def test_regime_overlay_scales_exposure_and_cash_earns_rate():
+    from dataclasses import replace
+
+    m = market({1: [100, 110, 110, 121, 121], 2: [100, 100, 90, 90, 99]})
+    panel = {DAYS[0]: snap({1: 2.0, 2: 1.0})}
+    overlay = replace(SPEC, portfolio=replace(SPEC.portfolio, regime_exposure={"bearish": 0.5}))
+    bear = pd.Series({DAYS[0]: "bearish"})
+    r = run_backtest(overlay, m, panel, ZERO_COSTS, DAYS[0], DAYS[-1], capital=1e7, regimes=bear)
+    # half invested: +10% on day 3 on half the book
+    assert r.nav.iloc[-1] == pytest.approx(1e7 * 1.05)
+    assert r.cash.iloc[-1] == pytest.approx(0.5, abs=0.03)
+    bull = run_backtest(overlay, m, panel, ZERO_COSTS, DAYS[0], DAYS[-1], capital=1e7,
+                        regimes=pd.Series({DAYS[0]: "bullish"}))
+    assert bull.nav.iloc[-1] == pytest.approx(1.1e7)   # rule only bites in the named regime
+    paid = run_backtest(overlay, m, panel, ZERO_COSTS, DAYS[0], DAYS[-1], capital=1e7, regimes=bear,
+                        cash_rate=0.065)
+    assert paid.nav.iloc[-1] > r.nav.iloc[-1]          # uninvested half earns the cash rate
+
+
+def test_overlay_field_does_not_change_existing_spec_hashes():
+    from dataclasses import replace
+
+    assert "regime_exposure" not in SPEC.to_dict()["portfolio"]
+    with_overlay = replace(SPEC, portfolio=replace(SPEC.portfolio, regime_exposure={"bearish": 0.5}))
+    assert with_overlay.hash != SPEC.hash

@@ -80,11 +80,17 @@ def rebalance_signal_dates(snapshot_dates: list, freq: str, invest_at_start: boo
 
 
 def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model: CostModel, start, end,
-                 capital: float = 1e7, score_fn=None) -> BacktestResult:
+                 capital: float = 1e7, score_fn=None, regimes: pd.Series | None = None,
+                 cash_rate: float = 0.0) -> BacktestResult:
     """``panel``: {snapshot date (Timestamp): DataFrame indexed by instrument_id}.
 
     ``score_fn(snapshot, spec, date)`` overrides signal construction (walk-forward weights).
+    ``regimes`` (signal date -> regime label) drives ``spec.portfolio.regime_exposure``; the label
+    for a signal date uses only index data up to that date. Uninvested weight earns ``cash_rate``
+    (annual, default 0 = conservative).
     """
+    exposure_rule = spec.portfolio.regime_exposure or {}
+    cash_daily = (1 + cash_rate) ** (1 / 252) - 1 if cash_rate else 0.0
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     sessions = market.sessions[(market.sessions >= start) & (market.sessions <= end)]
     signals = rebalance_signal_dates([d for d in panel if start <= d <= end], spec.rebalance, invest_at_start=True)
@@ -119,13 +125,15 @@ def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model
             stints_closed.append(st)
 
     for t in sessions:
-        # 1) mark to market
+        # 1) mark to market (an all-cash book only earns the cash rate)
+        if weights.empty and cash_daily and navs:
+            nav *= 1 + cash_daily
         if not weights.empty:
             ids = weights.index
             w = weights.to_numpy()
             r = market.ret_np[market.row_pos[t], market.cols(ids)]
             contrib = w * r
-            port_r = float(contrib.sum())
+            port_r = float(contrib.sum()) + max(0.0, 1.0 - float(w.sum())) * cash_daily
             for iid, pnl in zip(ids, contrib * nav, strict=True):
                 st = open_stints.get(iid)
                 if st is not None:
@@ -159,6 +167,11 @@ def run_backtest(spec: StrategySpec, market: MarketData, panel: dict, cost_model
                                        elig["sector"] if "sector" in elig else market.sectors,
                                        vol_t.reindex(scores.index) if len(vol_t) else None,
                                        adv_t if len(adv_t) else None, nav, cost_model.max_participation)
+            if exposure_rule and regimes is not None:
+                exposure = float(exposure_rule.get(regimes.get(s), 1.0))
+                if exposure < 1.0:
+                    tgt = tgt * exposure
+                    notes.append(f"{s.date()}: {regimes.get(s)} regime, equity exposure {exposure:.0%}")
             all_ids = weights.index.union(tgt.index)
             before = weights.reindex(all_ids).fillna(0.0)
             after = tgt.reindex(all_ids).fillna(0.0)

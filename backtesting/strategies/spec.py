@@ -35,6 +35,7 @@ class PortfolioSpec:
     buffer: float = 1.5                  # keep holdings while rank <= buffer * top_n
     max_position: float = 0.10
     max_sector_weight: float = 0.35
+    regime_exposure: dict | None = None  # e.g. {"bearish": 0.5}: equity exposure by regime at the signal date
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,10 @@ class StrategySpec:
     role: str = "strategy"               # strategy | baseline
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if d["portfolio"].get("regime_exposure") is None:   # keeps hashes of pre-overlay specs unchanged
+            d["portfolio"].pop("regime_exposure", None)
+        return d
 
     @property
     def hash(self) -> str:

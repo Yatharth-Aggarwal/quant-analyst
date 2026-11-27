@@ -155,13 +155,20 @@ def eligibility(matrix: pd.DataFrame, overall: pd.Series, config: ScoringConfig,
 # ---------------------------------------------------------------- driver
 
 
-def score_universe(matrix: pd.DataFrame, universe: pd.DataFrame, config: ScoringConfig,
-                   dq_blocked: set | None = None) -> ScoreResult:
-    """Run steps 2-8 on a factor matrix produced by ``compute_factor_matrix``."""
-    uni = universe.set_index("instrument_id")
-    sector = uni["sector"].reindex(matrix.index)
-    industry = uni["industry"].reindex(matrix.index) if "industry" in uni else pd.Series(index=matrix.index)
+@dataclass
+class Normalized:
+    scored: list
+    raw: pd.DataFrame
+    invalid: pd.DataFrame
+    applicable: pd.DataFrame
+    winsorized: pd.DataFrame
+    normalized: pd.DataFrame
+    norm_level: pd.DataFrame
 
+
+def normalize_factors(matrix: pd.DataFrame, sector: pd.Series, industry: pd.Series,
+                      config: ScoringConfig) -> Normalized:
+    """Steps 2-4: flag invalid values, winsorize, percentile within industry/sector/universe."""
     scored = [f for f in config.factors if f in matrix.columns]
     raw = matrix.replace([np.inf, -np.inf], np.nan)
     invalid = matrix.isin([np.inf, -np.inf])
@@ -177,6 +184,37 @@ def score_universe(matrix: pd.DataFrame, universe: pd.DataFrame, config: Scoring
         p, lvl = normalize_within_groups(w, industry, sector, config.min_group_size,
                                          config.factors[f].higher_is_better)
         winsorized[f], normalized[f], norm_level[f] = w, p, lvl
+    return Normalized(scored, raw, invalid, applicable, winsorized, normalized, norm_level)
+
+
+def rank_for(config: ScoringConfig, overall: pd.Series, eligible: pd.Series, sector: pd.Series) -> pd.Series:
+    return rank_scores(overall, eligible, sector if config.rank_within == "sector" else None)
+
+
+def score_frame(matrix: pd.DataFrame, sector: pd.Series, industry: pd.Series, config: ScoringConfig,
+                eligible: pd.Series) -> pd.DataFrame:
+    """Steps 2-6 + rank for research rescoring: sub-scores, overall and rank, with eligibility given.
+
+    Same arithmetic as ``score_universe`` without the per-factor audit table.
+    """
+    n = normalize_factors(matrix, sector, industry, config)
+    subscores, _ = compute_subscores(n.normalized, n.applicable, config)
+    out = subscores.copy()
+    out["overall"] = combine(subscores, config)
+    out["eligible"] = eligible.reindex(out.index).fillna(False).astype(bool)
+    out["rank"] = rank_for(config, out["overall"], out["eligible"], sector)
+    return out
+
+
+def score_universe(matrix: pd.DataFrame, universe: pd.DataFrame, config: ScoringConfig,
+                   dq_blocked: set | None = None) -> ScoreResult:
+    """Run steps 2-8 on a factor matrix produced by ``compute_factor_matrix``."""
+    uni = universe.set_index("instrument_id")
+    sector = uni["sector"].reindex(matrix.index)
+    industry = uni["industry"].reindex(matrix.index) if "industry" in uni else pd.Series(index=matrix.index)
+    n = normalize_factors(matrix, sector, industry, config)
+    scored, raw, invalid, applicable = n.scored, n.raw, n.invalid, n.applicable
+    winsorized, normalized, norm_level = n.winsorized, n.normalized, n.norm_level
 
     subscores, coverage = compute_subscores(normalized, applicable, config)
     overall = combine(subscores, config)
@@ -185,7 +223,7 @@ def score_universe(matrix: pd.DataFrame, universe: pd.DataFrame, config: Scoring
     scores = subscores.copy()
     scores["overall"] = overall
     scores["eligible"] = eligible.reindex(scores.index).fillna(False).astype(bool)
-    scores["rank"] = rank_scores(scores["overall"], scores["eligible"])
+    scores["rank"] = rank_for(config, scores["overall"], scores["eligible"], sector)
     scores["eligibility_reasons"] = reasons.reindex(scores.index)
     scores["missing_factors"] = [
         {

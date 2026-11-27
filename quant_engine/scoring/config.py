@@ -33,6 +33,7 @@ class ScoringConfig:
     block_on_critical_issues: bool = True
     critical_issue_lookback_days: int = 30
     not_applicable_by_sector: dict[str, frozenset[str]] = field(default_factory=dict)
+    rank_within: str | None = None       # None = rank on the overall score; "sector" = within-sector percentile
     raw: dict = field(default_factory=dict, compare=False, repr=False)
 
     @property
@@ -66,6 +67,9 @@ def config_from_dict(raw: dict) -> ScoringConfig:
             na_by_sector[sector] = frozenset(rule.get("not_applicable", [])) | na_by_sector.get(sector, frozenset())
 
     elig = raw.get("eligibility", {})
+    rank_within = (raw.get("ranking") or {}).get("within")
+    if rank_within not in (None, "sector"):
+        raise ValueError(f"ranking.within must be 'sector' or absent, got {rank_within!r}")
     return ScoringConfig(
         model_version=raw["model_version"],
         weights={k: v / 100.0 for k, v in weights.items()},
@@ -81,6 +85,7 @@ def config_from_dict(raw: dict) -> ScoringConfig:
         block_on_critical_issues=bool(elig.get("block_on_critical_issues", True)),
         critical_issue_lookback_days=int(elig.get("critical_issue_lookback_days", 30)),
         not_applicable_by_sector=na_by_sector,
+        rank_within=rank_within,
         raw=raw,
     )
 

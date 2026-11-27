@@ -137,3 +137,51 @@ def test_screen_units_and_not_applicable(result, market):
     assert report["matched"] == len(out)
     with pytest.raises(ValueError):
         screen(table, {"min_unknown": 1})
+
+
+def test_sector_neutral_rank_uses_mid_rank_percentile():
+    from quant_engine.ranking import rank_scores
+
+    overall = pd.Series({1: 90.0, 2: 80.0, 3: 70.0, 4: 60.0, 5: 99.0})
+    sectors = pd.Series({1: "A", 2: "A", 3: "B", 4: "B", 5: "Solo"})
+    eligible = pd.Series(True, index=overall.index)
+    r = rank_scores(overall, eligible, sectors)
+    # sector leaders (1 and 3) first; the one-stock sector sits at 0.5, not on top
+    assert r[1] == 1 and r[3] == 2 and r[5] == 3
+    assert rank_scores(overall, eligible)[5] == 1         # plain ranking unchanged
+
+
+def test_score_frame_matches_score_universe_and_ranking_option(market, result, config):
+    from quant_engine.scoring.pipeline import score_frame
+
+    u = market[0]
+    m, res = result
+    full = res.scores
+    uni = u.set_index("instrument_id")
+    fast = score_frame(m, uni["sector"].reindex(m.index), uni["industry"].reindex(m.index), config, full["eligible"])
+    for c in ["quality", "momentum", "overall"]:
+        assert np.allclose(fast[c].fillna(-1), full[c].fillna(-1))
+    assert (fast["rank"].fillna(-1) == full["rank"].fillna(-1)).all()
+    raw = copy.deepcopy(config.raw)
+    raw["ranking"] = {"within": "sector"}
+    neutral = config_from_dict(raw)
+    assert neutral.rank_within == "sector" and neutral.config_hash != config.config_hash
+    nr = score_universe(m, u, neutral).scores
+    assert np.allclose(nr["overall"].fillna(-1), full["overall"].fillna(-1))   # score unchanged, only the rank
+    raw["ranking"] = {"within": "industry"}
+    with pytest.raises(ValueError):
+        config_from_dict(raw)
+
+
+def test_zero_weight_group_is_computed_but_not_in_overall(market, result, config):
+    u = market[0]
+    m = result[0]
+    raw = copy.deepcopy(config.raw)
+    raw["weights"] = {**raw["weights"], "momentum": 35, "technical": 0}
+    cfg0 = config_from_dict(raw)
+    s = score_universe(m, u, cfg0).scores
+    assert s["technical"].notna().any()
+    sub = s.loc[s["overall"].notna(), ["quality", "growth", "momentum", "valuation", "risk"]]
+    w = pd.Series({"quality": .25, "growth": .15, "momentum": .35, "valuation": .10, "risk": .15})
+    expected = (sub.fillna(0) * w).sum(axis=1) / (sub.notna() * w).sum(axis=1)
+    assert np.allclose(expected, s.loc[sub.index, "overall"])

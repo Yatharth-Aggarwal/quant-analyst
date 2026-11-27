@@ -231,7 +231,8 @@ def _spec(strategy: str | StrategySpec | dict) -> StrategySpec:
 
 def run_strategy(strategy, start: date | None = None, end: date | None = None, cost: str | CostModel = "india_delivery_v1",
                  capital: float = 1e7, experiment: str | None = None, save: bool = True,
-                 ctx: ResearchContext | None = None, score_fn=None, respect_coverage: bool = True) -> dict:
+                 ctx: ResearchContext | None = None, score_fn=None, respect_coverage: bool = True,
+                 cash_rate: float = 0.0) -> dict:
     ctx = ctx or get_context()
     spec = _spec(strategy)
     if spec.signal.type == "composite" and spec.signal.weights == "walk_forward" and score_fn is None:
@@ -246,7 +247,10 @@ def run_strategy(strategy, start: date | None = None, end: date | None = None, c
     if eff > start_ts:
         notes.append(f"start moved from {start_ts.date()} to {eff.date()}: signal coverage < 50% before")
         start_ts = eff
-    result = run_backtest(spec, ctx.market, ctx.panel, cost_model, start_ts, end_ts, capital, score_fn=score_fn)
+    result = run_backtest(spec, ctx.market, ctx.panel, cost_model, start_ts, end_ts, capital, score_fn=score_fn,
+                          regimes=ctx.regimes, cash_rate=cash_rate)
+    if cash_rate:
+        notes.append(f"uninvested weight earns {cash_rate:.1%} a year")
     if result.nav.empty:
         raise ValueError(f"{spec.name}: empty backtest between {start_ts.date()} and {end_ts.date()}")
     rf = get_settings().risk_free_rate

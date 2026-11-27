@@ -7,11 +7,30 @@ from dataclasses import dataclass
 import pandas as pd
 
 
-def rank_scores(overall: pd.Series, eligible: pd.Series) -> pd.Series:
-    """1 = best. Only eligible instruments with a score are ranked."""
+def rank_scores(overall: pd.Series, eligible: pd.Series, groups: pd.Series | None = None) -> pd.Series:
+    """1 = best. Only eligible instruments with a score are ranked.
+
+    With ``groups`` (e.g. sectors) the ranking basis is the mid-rank percentile of the score within
+    its group, (rank - 0.5) / n, so every group contributes its best names and a one-member group
+    sits at the neutral 0.5 rather than the top. Ties on the basis fall back to the overall score.
+    """
     ok = eligible.reindex(overall.index).fillna(False).astype(bool) & overall.notna()
-    ranks = overall.where(ok).rank(ascending=False, method="min")
-    return ranks.astype("Int64")
+    if groups is None:
+        return overall.where(ok).rank(ascending=False, method="min").astype("Int64")
+    basis = within_group_percentile(overall.where(ok), groups)
+    order = pd.DataFrame({"basis": basis, "overall": overall.where(ok)}).dropna()
+    order = order.sort_values(["basis", "overall"], ascending=False)
+    ranks = pd.Series(range(1, len(order) + 1), index=order.index, dtype="float64")
+    return ranks.reindex(overall.index).astype("Int64")
+
+
+def within_group_percentile(score: pd.Series, groups: pd.Series) -> pd.Series:
+    """Mid-rank percentile (rank - 0.5) / n of ``score`` within each group (unknown groups pooled)."""
+    g = groups.reindex(score.index).fillna("Unknown")
+    valid = score.notna()
+    r = score[valid].groupby(g[valid]).rank(method="average")
+    n = score[valid].groupby(g[valid]).transform("count")
+    return ((r - 0.5) / n).reindex(score.index)
 
 
 @dataclass(frozen=True)
