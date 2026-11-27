@@ -10,7 +10,11 @@ import { SUBSCORES, type RankingRow } from "@/lib/types";
 export const metadata: Metadata = { title: "Rankings" };
 
 const PAGE = 50;
-const KEYS = ["q", "sector", "min_overall", ...SUBSCORES.map((s) => `min_${s}`), "min_mcap_cr", "sort", "desc", "page", "all"];
+const MODELS = [
+  { id: "multi_factor_v1", label: "v1 (default)" },
+  { id: "multi_factor_v2", label: "v2 (candidate)" },
+];
+const KEYS = ["model", "q", "sector", "min_overall", ...SUBSCORES.map((s) => `min_${s}`), "min_mcap_cr", "sort", "desc", "page", "all"];
 
 function pick(sp: Record<string, string | string[] | undefined>): QueryState {
   const out: QueryState = {};
@@ -37,6 +41,7 @@ async function Screener({ searchParams }: { searchParams: PageProps<"/rankings">
   const q = pick(await searchParams);
   const page = Math.max(1, Number(q.page ?? 1) || 1);
   const params: Record<string, string | number | boolean | undefined> = {
+    model: q.model,
     q: q.q,
     sector: q.sector,
     min_overall: q.min_overall,
@@ -53,10 +58,32 @@ async function Screener({ searchParams }: { searchParams: PageProps<"/rankings">
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const weights = meta.weights as Record<string, number>;
   const sectors = (meta.sectors as string[]) ?? [];
-  const active = Object.keys(q).some((k) => !["sort", "desc", "page"].includes(k));
+  const active = Object.keys(q).some((k) => !["sort", "desc", "page", "model"].includes(k));
+  const model = q.model ?? "multi_factor_v1";
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 text-sm" role="tablist" aria-label="Scoring model">
+        {MODELS.map((m) => (
+          <Link
+            key={m.id}
+            role="tab"
+            aria-selected={model === m.id}
+            href={href("/rankings", q, { model: m.id === "multi_factor_v1" ? undefined : m.id, page: undefined })}
+            className={`rounded-md border px-3 py-1.5 ${model === m.id ? "border-accent bg-surface-1 font-medium" : "border-line text-ink-2 hover:text-ink"}`}
+          >
+            {m.label}
+          </Link>
+        ))}
+        {model !== "multi_factor_v1" && (
+          <span className="text-xs text-ink-3">
+            Candidate model: ranks are within-sector percentiles; it did not pass its acceptance test and is tracked forward.{" "}
+            <Link href="/models" className="link">
+              Why
+            </Link>
+          </span>
+        )}
+      </div>
       <Card>
         <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_2fr_repeat(8,1fr)_auto]" action="/rankings">
           <Field label="Search">
@@ -84,6 +111,7 @@ async function Screener({ searchParams }: { searchParams: PageProps<"/rankings">
             <input name="min_mcap_cr" type="number" min={0} step={1000} defaultValue={q.min_mcap_cr} className={INPUT} />
           </Field>
           <div className="flex items-end gap-2">
+            {q.model && <input type="hidden" name="model" value={q.model} />}
             {q.sort && <input type="hidden" name="sort" value={q.sort} />}
             {q.desc && <input type="hidden" name="desc" value={q.desc} />}
             <button type="submit" className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">

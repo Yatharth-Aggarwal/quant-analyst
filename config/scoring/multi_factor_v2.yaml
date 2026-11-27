@@ -1,0 +1,168 @@
+# multi_factor_v2 - FROZEN 2026-11-27 from the pre-registered study (docs/plans/multi-factor-v2.md).
+# = multi_factor_v1 + S (sector-neutral ranking) + T (momentum and technical merged into one trend
+#   sub-score; short-horizon oscillators kept at weight 0 for display) + Q1 (quality weight halved,
+#   freed weight pro rata). Weights follow mechanically from those changes; nothing was tuned.
+# Study verdict: every change passed its own test, but the combined model did NOT pass the
+# pre-registered acceptance test (grid median IR, long window). It is tracked forward next to v1
+# as a candidate; v1 stays the default. Do not edit: any change is a new model version.
+model_version: multi_factor_v2
+weights:
+  quality: 12.5
+  momentum: 40.833333333333336
+  technical: 0.0
+  growth: 17.5
+  valuation: 11.666666666666666
+  risk: 17.5
+winsor_limits:
+- 0.01
+- 0.99
+min_winsor_obs: 10
+min_group_size: 5
+min_subscore_coverage: 0.6
+min_weight_coverage: 0.5
+eligibility:
+  min_history_days: 252
+  min_adv_value_inr: 50000000
+  block_on_critical_issues: true
+  critical_issue_lookback_days: 30
+factors:
+  roe:
+    group: quality
+    direction: higher
+  roce:
+    group: quality
+    direction: higher
+  roa:
+    group: quality
+    direction: higher
+  operating_margin:
+    group: quality
+    direction: higher
+  net_margin:
+    group: quality
+    direction: higher
+  cash_conversion:
+    group: quality
+    direction: higher
+  debt_to_equity:
+    group: quality
+    direction: lower
+  interest_coverage:
+    group: quality
+    direction: higher
+  current_ratio:
+    group: quality
+    direction: higher
+  revenue_cagr_3y:
+    group: growth
+    direction: higher
+  revenue_cagr_5y:
+    group: growth
+    direction: higher
+  profit_cagr_3y:
+    group: growth
+    direction: higher
+  eps_growth:
+    group: growth
+    direction: higher
+  ocf_growth:
+    group: growth
+    direction: higher
+  pe:
+    group: valuation
+    direction: lower
+  pb:
+    group: valuation
+    direction: lower
+  ev_ebitda:
+    group: valuation
+    direction: lower
+  ps:
+    group: valuation
+    direction: lower
+  fcf_yield:
+    group: valuation
+    direction: higher
+  ret_3m:
+    group: technical
+    direction: higher
+  ret_6m:
+    group: momentum
+    direction: higher
+  mom_12_1:
+    group: momentum
+    direction: higher
+  vol_adj_mom:
+    group: momentum
+    direction: higher
+  market_relative_6m:
+    group: momentum
+    direction: higher
+  sector_relative_6m:
+    group: momentum
+    direction: higher
+  ma_alignment:
+    group: momentum
+    direction: higher
+  price_vs_sma200:
+    group: momentum
+    direction: higher
+  adx_trend:
+    group: technical
+    direction: higher
+  dist_52w_high:
+    group: momentum
+    direction: higher
+  rs_vs_nifty_3m:
+    group: technical
+    direction: higher
+  rel_volume:
+    group: technical
+    direction: higher
+  macd_hist_norm:
+    group: technical
+    direction: higher
+  rsi_14:
+    group: technical
+    direction: higher
+  volatility_1y:
+    group: risk
+    direction: lower
+  beta_1y:
+    group: risk
+    direction: lower
+  max_drawdown_1y:
+    group: risk
+    direction: higher
+  sharpe_1y:
+    group: risk
+    direction: higher
+  sortino_1y:
+    group: risk
+    direction: higher
+  var_95:
+    group: risk
+    direction: higher
+  gap_risk:
+    group: risk
+    direction: lower
+  liquidity:
+    group: risk
+    direction: higher
+sector_overrides:
+  financials:
+    sectors:
+    - Financial Services
+    not_applicable:
+    - debt_to_equity
+    - interest_coverage
+    - current_ratio
+    - cash_conversion
+    - roce
+    - operating_margin
+    - ev_ebitda
+    - ps
+    - ocf_growth
+    - fcf_yield
+ranking:
+  within: sector

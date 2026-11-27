@@ -119,6 +119,7 @@ async function ScoreCard({ params }: { params: P }) {
     );
   const d = res.data;
   const n = Number(res.meta.n_eligible ?? 0) || undefined;
+  const v2 = await apiOrNull<StockScore>(`/quant/${encodeURIComponent(s)}/score`, { model: "multi_factor_v2" });
   return (
     <Card
       title="Quant Score"
@@ -128,6 +129,17 @@ async function ScoreCard({ params }: { params: P }) {
       <div className="mb-5 flex items-end gap-6">
         <Stat label="Overall (0–100)" value={<span className="text-3xl">{num(d.overall, 1)}</span>} />
         <Stat label="Rank" value={d.rank ? `#${d.rank}` : "—"} sub={n ? `of ${n}` : undefined} />
+        {v2 && (
+          <Stat
+            label={
+              <Link href="/models" className="hover:text-ink" title="multi_factor_v2: forward-tracked candidate model">
+                v2 candidate ↗
+              </Link>
+            }
+            value={<span className="text-ink-2">{num(v2.data.overall, 1)}</span>}
+            sub={v2.data.rank ? `#${v2.data.rank} (sector-neutral)` : "not ranked"}
+          />
+        )}
       </div>
       <SubscoreBars items={SUBSCORES.map((k) => ({ key: k, label: SUBSCORE_LABEL[k], score: d.subscores[k]?.score ?? null, weight: d.subscores[k]?.weight }))} />
       <p className="mt-4 text-xs text-ink-3">

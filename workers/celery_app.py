@@ -43,8 +43,12 @@ def compute_scores_task(_previous=None, model: str = "multi_factor_v1") -> dict:
 
 @celery.task(name="qa.eod_pipeline")
 def eod_pipeline_task() -> str:
-    """Daily: bhavcopy + validation, then a fresh scoring snapshot."""
-    result = chain(daily_eod_task.s(), compute_scores_task.s()).apply_async()
+    """Daily: bhavcopy + validation, then a fresh scoring snapshot for every tracked model."""
+    from common.settings import universe_config
+
+    models = universe_config().get("tracked_models") or ["multi_factor_v1"]
+    steps = [daily_eod_task.s()] + [compute_scores_task.s(model=m) for m in models]
+    result = chain(*steps).apply_async()
     return result.id
 
 

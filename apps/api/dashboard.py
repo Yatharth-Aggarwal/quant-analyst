@@ -382,6 +382,35 @@ def research_summary(session: Session) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ models
+
+
+def tracked_models(session: Session) -> list[dict]:
+    from common.settings import universe_config
+    from workers.jobs.common import default_index
+
+    names = universe_config().get("tracked_models") or ["multi_factor_v1"]
+    out = []
+    for i, name in enumerate(names):
+        cfg = load_scoring_config(name)
+        run = score_repo.latest_run(session, name, None, default_index())
+        from workers.jobs.history_jobs import historical_universe_config
+
+        man = snapshots.manifest(historical_universe_config()["code"], cfg.model_version, cfg.config_hash)
+        history = ({"n_dates": man.get("n_dates"), "first": man.get("first"), "last": man.get("last")}
+                   if man.get("n_dates") else None)
+        out.append({
+            "model_version": cfg.model_version, "config_hash": cfg.config_hash,
+            "role": "default" if i == 0 else "candidate",
+            "weights": {g: round(w * 100, 2) for g, w in cfg.weights.items()},
+            "rank_within": cfg.rank_within,
+            "latest_run": {"as_of_date": run.as_of_date.isoformat(), "universe": run.universe,
+                           "n_eligible": run.n_eligible} if run else None,
+            "history": history,
+        })
+    return out
+
+
 # ------------------------------------------------------------------ misc
 
 

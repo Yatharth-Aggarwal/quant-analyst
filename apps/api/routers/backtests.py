@@ -152,6 +152,18 @@ def research_factor_ic(session: Session = Depends(get_session)):
     return envelope(r.results, as_of=r.created_at, data_quality=r.data_quality, code_version=r.code_version)
 
 
+@router.get("/research/v2-study")
+def research_v2_study(session: Session = Depends(get_session)):
+    """The pre-registered multi_factor_v2 study: every variant, the mechanical decisions and the
+    acceptance test (docs/plans/multi-factor-v2.md)."""
+    r = bt_repo.latest_research(session, "v2_study")
+    if r is None:
+        raise not_found("v2 study (run `python -m workers.jobs.v2_study`)")
+    post = bt_repo.latest_research(session, "v2_posthoc")
+    data = {**r.results, "posthoc": post.results if post else None}
+    return envelope(data, as_of=r.created_at, data_quality=r.data_quality, code_version=r.code_version)
+
+
 @router.get("/research/walk-forward")
 def research_walk_forward(variant: Literal["price_only", "full"] = "price_only",
                           session: Session = Depends(get_session)):

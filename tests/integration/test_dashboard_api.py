@@ -88,3 +88,30 @@ def test_strategy_performance(client):
     last = long["growth_of_1"][-1]
     assert "momentum_only" in last and "benchmark" in last
     assert all(v <= 0 for k, v in long["drawdown"][-1].items() if k != "month" and v is not None)
+
+
+def test_models_endpoint_lists_tracked_models(client):
+    rows = client.get("/api/v1/quant/models").json()["data"]
+    assert rows[0]["model_version"] == "multi_factor_v1" and rows[0]["role"] == "default"
+    v2 = next(r for r in rows if r["model_version"] == "multi_factor_v2")
+    assert v2["role"] == "candidate" and v2["rank_within"] == "sector" and v2["weights"]["technical"] == 0
+    assert abs(sum(v2["weights"].values()) - 100) < 0.05
+
+
+def test_v2_ranking_is_sector_neutral(client):
+    from workers.jobs.scoring_jobs import compute_scores
+
+    compute_scores(None, "multi_factor_v2", None, actor="test")
+    rows = client.get("/api/v1/quant/rankings?model=multi_factor_v2&limit=500").json()["data"]
+    assert rows and [r["rank"] for r in rows] == sorted(r["rank"] for r in rows)
+    # every sector's best stock ranks ahead of any sector's third-best
+    first_by_sector, third = {}, []
+    seen: dict = {}
+    for r in rows:
+        seen[r["sector"]] = seen.get(r["sector"], 0) + 1
+        if seen[r["sector"]] == 1:
+            first_by_sector[r["sector"]] = r["rank"]
+        if seen[r["sector"]] == 3:
+            third.append(r["rank"])
+    big = [s for s, n in seen.items() if n >= 3]
+    assert max(first_by_sector[s] for s in big) < min(third)

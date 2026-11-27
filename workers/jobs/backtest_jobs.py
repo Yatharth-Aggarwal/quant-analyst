@@ -8,6 +8,7 @@ the inputs do not yet meet the validation rules.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -95,6 +96,17 @@ class ResearchContext:
         self.load_seconds = round(time.monotonic() - t0, 1)
         log.info("research context: %d snapshots, %d instruments, %.1fs", len(self.dates),
                  self.market.tr.shape[1], self.load_seconds)
+
+    def with_panel(self, panel: dict, config, label: str) -> ResearchContext:
+        """Same market data, regimes and data-quality context with a rescored snapshot panel
+        (research variants of the scoring model). Shallow copy: nothing is reloaded."""
+        other = copy.copy(self)
+        other.panel = panel
+        other.dates = sorted(panel)
+        other.config = config
+        other.manifest = {**self.manifest, "variant": label, "model_version": config.model_version,
+                          "config_hash": config.config_hash, "rescored_from": self.manifest.get("digest")}
+        return other
 
     def _market(self, s, start: date, end: date) -> MarketData:
         key = hashlib.sha256(json.dumps([self.fingerprint, str(start), str(end)], default=str).encode()).hexdigest()[:16]
@@ -430,15 +442,21 @@ def sector_concentration(ctx: ResearchContext, top_n: int = 20) -> dict:
 
 def walk_forward(variant: str = "price_only", train_months: int | None = None, test_months: int | None = None,
                  horizon: int = 21, top_n: int = 20, rebalance: str = "M", cost: str = "india_delivery_v1",
-                 save: bool = True) -> dict:
-    """Out-of-sample comparison of doc / equal / ic_robust weightings."""
-    ctx = get_context()
+                 save: bool = True, ctx: ResearchContext | None = None, doc_weights: dict | None = None,
+                 label: str | None = None) -> dict:
+    """Out-of-sample comparison of doc / equal / ic_robust weightings.
+
+    ``doc_weights`` is the model's own fixed weighting (default: v1's); sub-scores with zero weight
+    there are left out of all three candidates, so a merged model is compared like for like.
+    """
+    ctx = ctx or get_context()
+    base_weights = doc_weights or DOC_WEIGHTS
     if variant == "price_only":
-        subs = ["momentum", "technical", "risk"]
+        subs = [g for g in ["momentum", "technical", "risk"] if base_weights.get(g, 0) > 0]
         train_months, test_months = train_months or 36, test_months or 12
         start = ctx.dates[0]
     else:
-        subs = list(SUBSCORES)
+        subs = [g for g in SUBSCORES if base_weights.get(g, 0) > 0]
         train_months, test_months = train_months or 12, test_months or 6
         # the full model only exists once fundamental sub-scores do
         start = fundamental_window_start(ctx)
@@ -454,13 +472,14 @@ def walk_forward(variant: str = "price_only", train_months: int | None = None, t
     schedule = wf.window_weights(ic, windows, ctx.market.sessions, horizon, subs)
     lookup = wf.weights_lookup(schedule)
     oos_start, oos_end = windows[0].test_start, windows[-1].test_end
-    doc = resolve_weights({g: DOC_WEIGHTS[g] for g in subs}, subs)
+    doc = resolve_weights({g: base_weights[g] for g in subs}, subs)
     equal = resolve_weights("equal", subs)
     candidates = {"doc_weights": doc, "equal_weights": equal, "ic_robust": None}
-    experiment = f"walk_forward_{variant}_{date.today():%Y%m%d}"
+    experiment = f"walk_forward_{label + '_' if label else ''}{variant}_{date.today():%Y%m%d}"
     results, per_window = {}, {}
     for name, fixed in candidates.items():
-        spec = StrategySpec(name=f"wf_{variant}_{name}", signal=SignalSpec("composite", weights=fixed or "equal"),
+        spec = StrategySpec(name=f"wf_{label + '_' if label else ''}{variant}_{name}",
+                            signal=SignalSpec("composite", weights=fixed or "equal"),
                             rebalance=rebalance).variant(top_n=top_n)
 
         def score_fn(elig, spec, s, fixed=fixed):
@@ -507,7 +526,7 @@ def walk_forward(variant: str = "price_only", train_months: int | None = None, t
     dq = ctx.data_quality(variant != "price_only", oos_start, oos_end, ctx.primary_benchmark()[0])
     if save:
         with session_scope() as s:
-            out["research_id"] = bt_repo.save_research(s, f"walk_forward_{variant}",
+            out["research_id"] = bt_repo.save_research(s, f"walk_forward_{label + '_' if label else ''}{variant}",
                                                        {k: out[k] for k in ("variant", "horizon", "train_months",
                                                                             "test_months")}, out, dq,
                                                        ctx.code_version)

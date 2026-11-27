@@ -58,3 +58,53 @@ v2 is **accepted for forward tracking** if its information ratio is not below v1
 - New data sources
 - Changes to eligibility or the universe
 - Any parameter chosen by looking at results after this date
+
+---
+
+## Results (study run 2026-11-27; `python -m workers.jobs.v2_study`; `data/logs/v2_study.json`; research record `v2_study`)
+
+The identity check passed: rescoring v1 from its stored raw factors reproduced the stored scores exactly (max difference 0.0). Settings: monthly, top 20, equal weight, after costs, benchmark Nifty 50 TRI. The long window starts 2017-12-01; the fundamental window starts 2023-05-26.
+
+| Variant | Long: CAGR · Sharpe · MaxDD · IR | Fundamental: CAGR · IR | Decision |
+|---|---|---|---|
+| v1 | 16.6% · 0.54 · −44.7% · 0.31 | 16.0% · 0.33 | — |
+| S sector-neutral rank | 17.6% · 0.59 · −45.3% · 0.39 | 18.5% · 0.49 | **adopted**: IR up, IC t equal, beats v1 in 5/9 years |
+| T merged trend | 21.3% · 0.74 · −37.7% · 0.59 | 22.2% · 0.63 | **adopted**: IR up, IC t 3.37 vs 3.20, beats v1 in 8/9 years, turnover 5.4x → 4.3x |
+| Q1 quality halved | 18.3% · 0.61 · −44.7% · 0.42 | 19.7% · 0.52 | **adopted** (exploratory): v1 quality IC t −2.4 (21d) / −2.0 (63d) |
+| Q2 quality redefined | 17.6% · 0.58 · −44.7% · 0.37 | 17.3% · 0.39 | rejected: its quality IC is also negative (t −2.3 / −1.9) |
+| B overlay, cash 0% | 16.6% · 0.57 · −33.1% · 0.28 | 16.3% · 0.34 | **adopted**: drawdown −11.6 pp, CAGR unchanged, Sharpe up |
+| B overlay, cash 6.5% | 17.1% · 0.59 · −32.8% · 0.30 | 17.0% · 0.37 | (sensitivity) |
+| **v2 = v1 + S + T + Q1 + B** | 17.3% · 0.62 · **−27.7%** · 0.32 | 18.2% · 0.47 | **not accepted** (below) |
+
+**Acceptance test: failed.**
+- Headline IR was not lower than v1's in either window (0.32 vs 0.31 long; 0.47 vs 0.33 fundamental).
+- Across the 16-configuration grid, however, the median IR was **lower** in the long window: 0.35 vs 0.39. The fundamental window was 0.61 vs 0.59.
+
+v2 is therefore **not accepted**. v1 stays the default. v2 is frozen as `config/scoring/multi_factor_v2.yaml` (config hash `c4838b4baae93a30`, identical to the tested configuration) and is scored nightly next to v1, as registered.
+
+**Other observations**
+- **Calendar years:** v2 beat v1 in 2019, 2021, 2022, 2024 and 2025, and lost in 2018, 2020, 2023 and 2026.
+- **By regime:** in bearish regimes v2's annualised return was −17% against v1's −19%, at far lower volatility (19% vs 31%).
+- **Walk-forward on v2's own sub-scores:**
+  - Price-only: v2's fixed weights earned 31% CAGR out of sample, against 26% for both equal and IC-robust weights.
+  - Full model, 2024-05 → 2026-11: v2 fixed 7.8%, equal 9.2%, IC-robust 10.3%. In the same Phase 4 test, v1's doc weights lost 3.2% a year.
+- **Grid noise:** v1 itself ranges from 14.7% to 30.6% CAGR across the grid. Its top-10 monthly result (30.6%) is an outlier that makes v1's grid median look good.
+
+### Deviations and flaws (recorded, not corrected after the fact)
+1. **The overlay was judged on one metric and v2 on another.** B was adopted on absolute risk (drawdown, Sharpe), but the final test uses information ratio against a fully invested benchmark. That penalises holding cash by construction: B alone lowered IR from 0.31 to 0.28 while cutting drawdown by 11.6 pp. The protocol should have judged a portfolio overlay and score changes separately.
+2. **Post-hoc diagnostic, not used for any decision** (`data/logs/v2_posthoc.json`). The same score changes **without** the overlay:
+   - Headline IR: 0.32 long / 0.45 fundamental.
+   - Grid median IR: **0.53 vs 0.39** (long) and **0.78 vs 0.59** (fundamental).
+
+   So the score changes look robust across portfolio configurations, and the acceptance failure comes from the overlay. Because this was found after seeing the results, it cannot justify changing the verdict.
+3. **The changes do not add up.** T alone (IR 0.59) beat every combination, so S and Q1 dilute it. Picking "T only" now would be choosing the best result after the fact, so it is not done.
+
+### What this means
+- The nightly v2 **score** is exactly S + T + Q1. The overlay is a portfolio rule, not part of the score, so forward tracking tests the score changes directly.
+- **Forward reviews** on **2027-05-27** and **2027-11-27** compare, on data after the freeze:
+  - v1 top 20
+  - v2 top 20
+  - v2 top 20 with the bear overlay
+
+  Each is judged on IR versus the Nifty 50 TRI, maximum drawdown, and the agreement of rank IC.
+- Any further change (for example T only, or dropping the overlay from the v2 strategy) needs a new model version and its own pre-registration, and can only be validated on post-freeze data. The 2017–2026 history has been used.

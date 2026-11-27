@@ -1,5 +1,8 @@
 # Research universe definition (doc §3.1: start with a defined universe of liquid stocks).
 index_code: NIFTY_500
+# Scoring models run every night. The first is the default shown in the API and dashboard;
+# the others are tracked forward on unseen data (docs/plans/multi-factor-v2.md).
+tracked_models: [multi_factor_v1, multi_factor_v2]
 benchmark_index: NIFTY_50        # beta, relative strength, regime
 breadth_index: NIFTY_500
 

@@ -33,6 +33,14 @@ def _run_meta(run) -> dict:
             "regime": (run.diagnostics or {}).get("regime"), "vol_state": (run.diagnostics or {}).get("vol_state")}
 
 
+@router.get("/models")
+def models(session: Session = Depends(get_session)):
+    """Scoring models tracked nightly: the default (first) and forward-tracked candidates."""
+    rows = dash.tracked_models(session)
+    return envelope(rows, as_of=max((r["latest_run"] or {}).get("as_of_date") or "" for r in rows) or None,
+                    count=len(rows))
+
+
 @router.get("/rankings")
 def rankings(model: str = "multi_factor_v1", as_of: date | None = None, universe: str | None = None,
              sector: str | None = None, industry: str | None = None,
