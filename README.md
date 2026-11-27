@@ -30,7 +30,11 @@ This repository implements **Phases 1–4** of the platform roadmap: data and qu
   - The study did not accept v2, so v1 stays the default.
   - v2 is frozen and scored nightly beside v1 for forward comparison.
 
-Next: ML (Phase 5), then the AI analyst (Phase 6).
+- **Frozen quantitative baseline (Phase 4.5):** `quant_baseline_v1` pins v1 top 20, v2 top 20 and v2 top 20 with the bear overlay, with their inputs and results ([details](docs/plans/phase-4.5-baseline.md)).
+  - `qa baseline verify` re-runs them and requires bit-identical results. Data drift in the live database is reported separately.
+- **Phase 5 (ML):** the evaluation is [pre-registered](docs/plans/phase-5-ml-preregistration.md) and measured against the frozen baseline; implementation is next.
+
+Next: price-based ML (Phase 5a), then the AI analyst (Phase 6).
 
 > Research and analytics only. No order execution. Outputs are quantitative research, not investment advice.
 
