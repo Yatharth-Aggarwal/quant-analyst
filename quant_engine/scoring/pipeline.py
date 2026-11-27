@@ -20,6 +20,7 @@ import pandas as pd
 from quant_engine.ranking import rank_scores
 from quant_engine.scoring.config import ScoringConfig
 
+COVERAGE_REASON = "insufficient_score_coverage"
 SUBSCORES = ["quality", "growth", "momentum", "technical", "valuation", "risk"]
 
 
@@ -146,7 +147,7 @@ def eligibility(matrix: pd.DataFrame, overall: pd.Series, config: ScoringConfig,
         if config.block_on_critical_issues and iid in dq_blocked:
             r.append("data_quality_block")
         if pd.isna(overall.get(iid)):
-            r.append("insufficient_score_coverage")
+            r.append(COVERAGE_REASON)
         reasons[iid] = r
     reasons_s = pd.Series(reasons)
     return reasons_s.map(lambda r: len(r) == 0), reasons_s
@@ -193,15 +194,17 @@ def rank_for(config: ScoringConfig, overall: pd.Series, eligible: pd.Series, sec
 
 def score_frame(matrix: pd.DataFrame, sector: pd.Series, industry: pd.Series, config: ScoringConfig,
                 eligible: pd.Series) -> pd.DataFrame:
-    """Steps 2-6 + rank for research rescoring: sub-scores, overall and rank, with eligibility given.
+    """Steps 2-6 + rank for research rescoring: sub-scores, overall and rank.
 
+    ``eligible`` is the model-independent part of eligibility (history, liquidity, price age, data
+    quality); the score-coverage test is applied here on the rescored overall, as in ``eligibility``.
     Same arithmetic as ``score_universe`` without the per-factor audit table.
     """
     n = normalize_factors(matrix, sector, industry, config)
     subscores, _ = compute_subscores(n.normalized, n.applicable, config)
     out = subscores.copy()
     out["overall"] = combine(subscores, config)
-    out["eligible"] = eligible.reindex(out.index).fillna(False).astype(bool)
+    out["eligible"] = eligible.reindex(out.index).fillna(False).astype(bool) & out["overall"].notna()
     out["rank"] = rank_for(config, out["overall"], out["eligible"], sector)
     return out
 

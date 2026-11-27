@@ -53,3 +53,30 @@ def test_config_hashes_differ_and_are_stable(raw):
     hashes = {k: V.build(raw, [k], "x").config_hash for k in ("S", "T", "Q1", "Q2")}
     assert len(set(hashes.values())) == 4
     assert V.build(raw, ["T"], "x").config_hash == hashes["T"]
+
+
+def test_rescoring_reapplies_score_coverage_eligibility():
+    """Eligibility from the base snapshot is kept for model-independent reasons only; the
+    score-coverage test is redone under the rescoring config (a variant with other weights can
+    score a stock the base model could not, and vice versa)."""
+    cfg = load_scoring_config("multi_factor_v1")
+    rng = np.random.default_rng(0)
+    n = 40
+    snap = pd.DataFrame(rng.uniform(1, 2, size=(n, len(cfg.factors))), columns=list(cfg.factors))
+    snap["sector"] = ["A", "B"] * (n // 2)
+    snap["industry"] = snap["sector"]
+    reasons = [""] * n
+    reasons[0] = "insufficient_score_coverage"          # base model could not score it; this one can
+    reasons[1] = "illiquid"                              # model-independent: stays out
+    reasons[2] = "illiquid,insufficient_score_coverage"
+    snap["eligibility_reasons"] = reasons
+    snap["eligible"] = [r == "" for r in reasons]
+    snap.loc[3, list(cfg.factors)] = np.nan              # nothing to score under any model
+    assert list(V.base_eligible(snap)[:4]) == [True, False, False, True]
+
+    out = V.rescore_panel({pd.Timestamp("2024-01-05"): snap}, cfg)[pd.Timestamp("2024-01-05")]
+    assert out.loc[0, "eligible"] and out.loc[0, "eligibility_reasons"] == "" and out.loc[0, "rank"] > 0
+    assert not out.loc[1, "eligible"] and out.loc[1, "eligibility_reasons"] == "illiquid"
+    assert not out.loc[2, "eligible"] and out.loc[2, "eligibility_reasons"] == "illiquid"
+    assert not out.loc[3, "eligible"] and out.loc[3, "eligibility_reasons"] == "insufficient_score_coverage"
+    assert out["rank"].notna().sum() == out["eligible"].sum() == n - 3

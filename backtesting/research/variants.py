@@ -15,7 +15,7 @@ import pandas as pd
 from quant_engine.ranking.rank import within_group_percentile
 from quant_engine.scoring import SUBSCORES
 from quant_engine.scoring.config import ScoringConfig, config_from_dict
-from quant_engine.scoring.pipeline import score_frame
+from quant_engine.scoring.pipeline import COVERAGE_REASON, score_frame
 
 # T: one trend sub-score. Kept in the score (momentum group):
 TREND_FACTORS = ["mom_12_1", "vol_adj_mom", "ret_6m", "market_relative_6m", "sector_relative_6m",
@@ -101,13 +101,29 @@ def rescore_panel(panel: dict, config: ScoringConfig) -> dict:
     for d, snap in panel.items():
         m = snap.reindex(columns=factors)
         scored = score_frame(m, snap["sector"], snap.get("industry", pd.Series(index=snap.index, dtype=object)),
-                             config, snap["eligible"])
+                             config, base_eligible(snap))
         new = snap.copy()
-        for c in [*SUBSCORES, "overall", "rank"]:
+        for c in [*SUBSCORES, "overall", "rank", "eligible"]:
             new[c] = scored[c]
+        if "eligibility_reasons" in snap:
+            kept = snap["eligibility_reasons"].fillna("").map(
+                lambda s: [r for r in str(s).split(",") if r and r != COVERAGE_REASON])
+            kept = kept.where(scored["overall"].notna(), kept.map(lambda r: [*r, COVERAGE_REASON]))
+            new["eligibility_reasons"] = kept.map(",".join)
         new["model_score"] = model_score(scored["overall"], scored["eligible"], snap["sector"], config)
         out[d] = new
     return out
+
+
+def base_eligible(snap: pd.DataFrame) -> pd.Series:
+    """Eligibility before the model-dependent score-coverage test (history, liquidity, stale price,
+    data quality): a variant with different weights can gain or lose ``insufficient_score_coverage``,
+    so ``score_frame`` re-applies that test on the rescored overall."""
+    if "eligibility_reasons" not in snap:
+        return snap["eligible"]
+    other = snap["eligibility_reasons"].fillna("").map(
+        lambda s: [r for r in str(s).split(",") if r and r != COVERAGE_REASON])
+    return other.map(len) == 0
 
 
 def model_score(overall: pd.Series, eligible: pd.Series, sector: pd.Series, config: ScoringConfig) -> pd.Series:
