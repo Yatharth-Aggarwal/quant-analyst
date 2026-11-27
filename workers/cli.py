@@ -232,5 +232,41 @@ def coverage() -> None:
         _print(freshness(s))
 
 
+baseline_app = typer.Typer(add_completion=False, help="Frozen quantitative baseline (Phase 4.5)")
+app.add_typer(baseline_app, name="baseline")
+
+
+@baseline_app.command("freeze")
+def baseline_freeze(baseline_id: str = typer.Option("quant_baseline_v1", "--id"),
+                    force: bool = typer.Option(False, help="overwrite an existing lock (never for a committed one)")) -> None:
+    """Copy the window's inputs, run every baseline strategy twice, write config/baselines/<id>.lock.json."""
+    from workers.jobs.baseline_jobs import freeze
+
+    lock = freeze(baseline_id, force=force)
+    _print({"baseline_id": lock["baseline_id"], "code_version": lock["code_version"], "inputs": lock["inputs"],
+            "snapshots": lock["snapshots"], "summary": lock["summary"]})
+
+
+@baseline_app.command("verify")
+def baseline_verify(baseline_id: str = typer.Option("quant_baseline_v1", "--id"),
+                    skip_data: bool = typer.Option(False, "--skip-data-check",
+                                                   help="do not compare the live database with the frozen inputs"),
+                    as_json: bool = typer.Option(False, "--json")) -> None:
+    """Re-run the baseline on its frozen inputs; exit 1 unless every result is bit-identical."""
+    from workers.jobs.baseline_jobs import verify
+
+    report = verify(baseline_id, check_data=not skip_data)
+    if as_json:
+        _print(report)
+    else:
+        for c in report["checks"]:
+            typer.echo(f"{c['status']:<5} {c['kind']:<15} {c['check']:<38} {c['detail']}")
+        typer.echo(f"\n{report['baseline_id']}: {report['status']}"
+                   + (" (live data has drifted from the frozen inputs; see WARN rows)" if report["data_drift"] else "")
+                   + f"  code {report['code_version']} (locked at {report['locked_code_version']})")
+    if report["status"] != "PASS":
+        raise typer.Exit(1)
+
+
 if __name__ == "__main__":
     app()

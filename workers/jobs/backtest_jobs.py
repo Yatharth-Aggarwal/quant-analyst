@@ -63,13 +63,48 @@ def code_version() -> str:
         return "unknown"
 
 
+# ------------------------------------------------------------------ market data
+
+
+def load_benchmarks(s, start: date, end: date) -> tuple[dict[str, pd.Series], dict[str, str]]:
+    benches, types = {}, {}
+    for code, kind in BENCHMARK_PREFERENCE:
+        b = price_repo.load_benchmark(s, code, start - timedelta(days=800), end)
+        if not b.empty:
+            benches[code], types[code] = b, kind
+    return benches, types
+
+
+def build_market(long: pd.DataFrame, sectors: pd.Series, benches: dict[str, pd.Series],
+                 types: dict[str, str]) -> MarketData:
+    """Wide backtest matrices from the long return panel (``load_return_panel``). Pure: the live
+    research context and the frozen quant baseline build their market data through this one path."""
+    tr = long.pivot_table(index="date", columns="instrument_id", values="tr", aggfunc="first")
+    tv = long.pivot_table(index="date", columns="instrument_id", values="traded_value", aggfunc="first")
+    tr = tr.reindex(columns=sorted(tr.columns))
+    tv = tv.reindex(index=tr.index, columns=tr.columns)
+    adv20 = tv.rolling(20, min_periods=10).mean()
+    vol = tr.ffill().pct_change(fill_method=None).rolling(60, min_periods=20).std()
+    return MarketData(tr=tr, adv20=adv20, vol=vol, sectors=sectors, benchmarks=benches, benchmark_types=types)
+
+
+def regimes_for(market: MarketData, dates: list) -> pd.Series:
+    """``regime_rules_v1`` on the Nifty 50 price index at each snapshot date."""
+    bench_price = market.benchmarks.get("NIFTY_50", pd.Series(dtype=float))
+    if bench_price.empty:
+        return pd.Series(dtype=object)
+    return pd.Series({d: classify_regime(bench_price, d)["regime"] for d in dates})
+
+
 # ------------------------------------------------------------------ research context
 
 
 class ResearchContext:
     """Market data + snapshot panel loaded once and reused for many backtests."""
 
-    def __init__(self, model: str = "multi_factor_v1", start: date | None = None, end: date | None = None):
+    def __init__(self, model: str = "multi_factor_v1", start: date | None = None, end: date | None = None,
+                 market: MarketData | None = None):
+        """``market`` given (e.g. the frozen quant baseline's inputs) replaces the database load."""
         t0 = time.monotonic()
         self.config = load_scoring_config(model)
         self.universe = historical_universe_config()["code"]
@@ -82,16 +117,16 @@ class ResearchContext:
         self.manifest = snapshots.manifest(self.universe, self.config.model_version, self.config.config_hash)
         with session_scope() as s:
             self.fingerprint = bt_repo.dataset_fingerprint(s)
-            self.market = self._market(s, self.dates[0] - timedelta(days=120), end or date.today())
+            if market is None:
+                market = self._market(s, self.dates[0] - timedelta(days=120), end or date.today())
+            self.market = market
             self.instruments = inst_repo.instruments_frame(s).set_index("instrument_id")
             self.pit_counts = self._pit_counts(s)
             self.action_counts = dict(s.execute(select(CorporateAction.source, func.count())
                                                 .group_by(CorporateAction.source)).all())
             self.open_jump_issues = s.scalar(select(func.count()).where(
                 DataQualityIssue.status == "open", DataQualityIssue.check_name == "price_jump")) or 0
-        bench_price = self.market.benchmarks.get("NIFTY_50", pd.Series(dtype=float))
-        self.regimes = pd.Series({d: classify_regime(bench_price, d)["regime"] for d in self.dates}) \
-            if not bench_price.empty else pd.Series(dtype=object)
+        self.regimes = regimes_for(self.market, self.dates)
         self.code_version = code_version()
         self.load_seconds = round(time.monotonic() - t0, 1)
         log.info("research context: %d snapshots, %d instruments, %.1fs", len(self.dates),
@@ -118,19 +153,9 @@ class ResearchContext:
             long = price_repo.load_return_panel(s, start, end)
             cache_dir.mkdir(parents=True, exist_ok=True)
             long.to_parquet(path, index=False)
-        tr = long.pivot_table(index="date", columns="instrument_id", values="tr", aggfunc="first")
-        tv = long.pivot_table(index="date", columns="instrument_id", values="traded_value", aggfunc="first")
-        tr = tr.reindex(columns=sorted(tr.columns))
-        tv = tv.reindex(index=tr.index, columns=tr.columns)
-        adv20 = tv.rolling(20, min_periods=10).mean()
-        vol = tr.ffill().pct_change(fill_method=None).rolling(60, min_periods=20).std()
         sectors = inst_repo.instruments_frame(s).set_index("instrument_id")["sector"]
-        benches, types = {}, {}
-        for code, kind in BENCHMARK_PREFERENCE:
-            b = price_repo.load_benchmark(s, code, start - timedelta(days=800), end)
-            if not b.empty:
-                benches[code], types[code] = b, kind
-        return MarketData(tr=tr, adv20=adv20, vol=vol, sectors=sectors, benchmarks=benches, benchmark_types=types)
+        benches, types = load_benchmarks(s, start, end)
+        return build_market(long, sectors, benches, types)
 
     def _pit_counts(self, s) -> dict:
         rows = s.execute(select(FinancialStatement.pit_quality, func.count())

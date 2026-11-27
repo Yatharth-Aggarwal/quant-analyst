@@ -1,0 +1,58 @@
+# Frozen quantitative baseline (Phase 4.5). docs/plans/phase-4.5-baseline.md
+#
+# The reference every later model (Phase 5 ML, any v3) is compared against. It changes nothing
+# about v1, the frozen v2 or their nightly forward tracking: it reads their weekly snapshots and
+# pins a window, the inputs and the results.
+#
+#   qa baseline freeze  -> copies the window's market inputs to data/baselines/<id>/, runs every
+#                          strategy twice (must be identical), writes <id>.lock.json next to this file
+#   qa baseline verify  -> re-runs on the frozen inputs and requires bit-identical results; also
+#                          reports, separately, whether the live database still yields those inputs
+#
+# Do not edit after the lock is committed: a changed baseline is a new baseline_id.
+
+baseline_id: quant_baseline_v1
+frozen_on: 2026-11-27
+universe: LIQUID_500
+
+window:
+  start: 2017-12-01             # first weekly snapshot
+  snapshot_end: 2026-11-20      # last weekly-grid snapshot both models have (later dates are off-grid)
+  session_end: 2026-11-26       # last trading session before the freeze
+  fundamental_start: 2023-05-26 # first snapshot where quality and valuation cover >= 50% (Phase 4 rule)
+
+cost_model: india_delivery_v1
+capital: 10000000
+cash_rate: 0.0                  # uninvested weight (the overlay's cash) earns nothing: conservative
+
+models:                         # scoring configs the baseline is pinned to (refuses to run if changed)
+  multi_factor_v1: 335901e7af9b892f
+  multi_factor_v2: c4838b4baae93a30
+
+strategies:
+  - id: v1_top20
+    model: multi_factor_v1
+    role: default model (Phase 4 headline strategy)
+    strategy: multi_factor_v1   # config/strategies/multi_factor_v1.yaml: top 20 by overall, monthly, equal weight
+
+  - id: v2_top20
+    model: multi_factor_v2
+    role: candidate score (S + T + Q1), no overlay
+    spec:
+      name: multi_factor_v2_top20
+      description: Frozen multi_factor_v2 score; top 20 by its sector-neutral rank, monthly, equal weight.
+      signal: {type: subscore, column: rank, higher_is_better: false}
+      rebalance: M
+      requires_fundamentals: true
+      portfolio: {top_n: 20, weighting: equal}
+
+  - id: v2_top20_bear
+    model: multi_factor_v2
+    role: candidate score + bear-market exposure overlay (portfolio rule)
+    spec:
+      name: multi_factor_v2_top20_bear
+      description: As v2_top20, holding 50% equities / 50% cash when the Nifty 50 regime is bearish at the signal date.
+      signal: {type: subscore, column: rank, higher_is_better: false}
+      rebalance: M
+      requires_fundamentals: true
+      portfolio: {top_n: 20, weighting: equal, regime_exposure: {bearish: 0.5}}
