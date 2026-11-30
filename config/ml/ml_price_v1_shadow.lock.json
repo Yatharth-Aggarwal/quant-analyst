@@ -1,0 +1,47 @@
+{
+ "shadow_id": "f238d1855480dad5",
+ "model_version": "ml_price_v1",
+ "shadow_version": "ml_price_v1_shadow",
+ "plan": "docs/plans/phase-5b-ml-shadow.md",
+ "protocol_hash": "bb6563626318c067",
+ "baseline": "quant_baseline_v1",
+ "data_cutoff": "2026-11-20",
+ "block_start": "2026-11-21",
+ "primary_head": "GB-21",
+ "quant_models": {
+  "multi_factor_v1": "335901e7af9b892f",
+  "multi_factor_v2": "c4838b4baae93a30"
+ },
+ "heads": {
+  "GB-21": {
+   "file": "data/ml/shadow/ml_price_v1/models/GB-21-71de98cefda0.pkl",
+   "sha256": "71de98cefda03e1ec7a3530aa7686ea3851a6d9cf13d56f19e31fc8890703913",
+   "train_rows": 210812,
+   "train_dates": 464,
+   "train_start": "2017-12-01",
+   "train_end": "2026-10-16",
+   "reference_date": "2026-11-20",
+   "reference_rows": 500,
+   "reference_prediction_digest": "5804a4f82affb3997baf3ce02088bd4e5800c4904fe3f62cbbb7efeb8a20a14c"
+  },
+  "GB-63": {
+   "file": "data/ml/shadow/ml_price_v1/models/GB-63-186a2fba7976.pkl",
+   "sha256": "186a2fba79762857e020aba81e7c17a6635c6aedb2ebb8ef9721a8287d16aa1a",
+   "train_rows": 206312,
+   "train_dates": 455,
+   "train_start": "2017-12-01",
+   "train_end": "2026-08-14",
+   "reference_date": "2026-11-20",
+   "reference_rows": 500,
+   "reference_prediction_digest": "20ab114c9fa28abebb9d98aa88a79851fefc9867a5bff858560d3d3d730a7d80"
+  }
+ },
+ "versions": {
+  "sklearn": "1.9.1",
+  "numpy": "2.5.5",
+  "pandas": "3.1.1",
+  "python": "3.13.9"
+ },
+ "frozen_at": "2026-11-30T07:00:34+00:00",
+ "code_version": "69d4e29-dirty"
+}

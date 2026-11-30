@@ -41,13 +41,24 @@ def compute_scores_task(_previous=None, model: str = "multi_factor_v1") -> dict:
     return compute_scores(model=model, actor="celery")
 
 
+@celery.task(name="qa.ml_shadow_score")
+def ml_shadow_score_task(_previous=None, model: str = "ml_price_v1") -> dict:
+    """Shadow ML scoring (docs/plans/phase-5b-ml-shadow.md); never feeds the production rankings."""
+    from workers.jobs.ml_shadow_jobs import score
+
+    return score(model=model)
+
+
 @celery.task(name="qa.eod_pipeline")
 def eod_pipeline_task() -> str:
-    """Daily: bhavcopy + validation, then a fresh scoring snapshot for every tracked model."""
+    """Daily: bhavcopy + validation, a fresh scoring snapshot for every tracked model, then the
+    shadow ML models (which read those runs)."""
     from common.settings import universe_config
 
-    models = universe_config().get("tracked_models") or ["multi_factor_v1"]
+    cfg = universe_config()
+    models = cfg.get("tracked_models") or ["multi_factor_v1"]
     steps = [daily_eod_task.s()] + [compute_scores_task.s(model=m) for m in models]
+    steps += [ml_shadow_score_task.s(model=m) for m in cfg.get("shadow_models") or []]
     result = chain(*steps).apply_async()
     return result.id
 

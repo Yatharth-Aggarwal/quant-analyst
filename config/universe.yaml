@@ -3,6 +3,9 @@ index_code: NIFTY_500
 # Scoring models run every night. The first is the default shown in the API and dashboard;
 # the others are tracked forward on unseen data (docs/plans/multi-factor-v2.md).
 tracked_models: [multi_factor_v1, multi_factor_v2]
+# Shadow ML models scored after the tracked models, from their runs. Stored only under
+# data/ml/shadow/; never in the API or dashboard rankings (docs/plans/phase-5b-ml-shadow.md).
+shadow_models: [ml_price_v1]
 benchmark_index: NIFTY_50        # beta, relative strength, regime
 breadth_index: NIFTY_500
 

@@ -277,5 +277,66 @@ def baseline_verify(baseline_id: str = typer.Option("quant_baseline_v1", "--id")
         raise typer.Exit(1)
 
 
+shadow_app = typer.Typer(add_completion=False, help="ml_price_v1 shadow forward-tracking (Phase 5b; never promoted)")
+app.add_typer(shadow_app, name="ml-shadow")
+
+
+@shadow_app.command("freeze")
+def ml_shadow_freeze() -> None:
+    """Fit the shadow heads once on the frozen baseline and write config/ml/ml_price_v1_shadow.lock.json."""
+    from workers.jobs.ml_shadow_jobs import freeze
+
+    lock = freeze()
+    _print({k: lock[k] for k in ("shadow_id", "protocol_hash", "block_start", "heads", "versions")})
+
+
+@shadow_app.command("verify")
+def ml_shadow_verify() -> None:
+    """Refit from the frozen inputs; exit 1 unless the reference predictions are bit-identical."""
+    from workers.jobs.ml_shadow_jobs import verify
+
+    rep = verify()
+    for c in rep["checks"]:
+        typer.echo(f"{c['status']:<5} {c['check']:<22} {c['detail']}")
+    typer.echo(f"\nml_price_v1 shadow {rep['shadow_id']}: {rep['status']}")
+    if rep["status"] != "PASS":
+        raise typer.Exit(1)
+
+
+@shadow_app.command("score")
+def ml_shadow_score(as_of: str = typer.Option(None, help="YYYY-MM-DD (default: latest date with v1 and v2 runs)")) -> None:
+    """Shadow-score one date from the nightly v1 and v2 runs (written only to data/ml/shadow/)."""
+    from workers.jobs.ml_shadow_jobs import score
+
+    _print(score(_date(as_of)))
+
+
+@shadow_app.command("report")
+def ml_shadow_report(as_json: bool = typer.Option(False, "--json")) -> None:
+    """Descriptive forward tracking of the shadow store -> data/logs/ml_price_v1_shadow_report.json."""
+    from workers.jobs.ml_shadow_jobs import report
+
+    rep = report()
+    if as_json or "residual_ic" not in rep:
+        _print(rep)
+        return
+    typer.echo(f"{rep['label']}\nshadow {rep['shadow_id']}: {rep['n_dates']} dates, {rep['first_date']} .. "
+               f"{rep['last_date']} (prices to {rep['last_session']})")
+    for head, r in rep["residual_ic"].items():
+        for kind in ("month_end", "weekly_report_only"):
+            s = r[kind]
+            ric = s.get("residual_ic")
+            txt = f"mean {ric['mean']:.4f}  t {ric['t']:.2f}" if ric and ric.get("t") == ric.get("t") else "n/a"
+            typer.echo(f"  residual IC {head:<6} {kind:<19} usable dates {s['dates_usable']:>3}  {txt}")
+    st, ag = rep["stability"], rep["agreement"]
+    typer.echo(f"  stability: nightly pred spearman {st['nightly']['mean_pred_spearman']}, "
+               f"month-end top-20 retention {st['month_end']['mean_top20_retention']}")
+    typer.echo(f"  agreement: spearman(ml, v1) {ag['mean_spearman_ml_q1']}, spearman(ml, v2) {ag['mean_spearman_ml_q2']}, "
+               f"top-20 overlap v1 {ag['mean_top20_overlap_v1']}, v2 {ag['mean_top20_overlap_v2']}")
+    pf = rep["portfolios"]
+    for name, m in (pf.get("strategies") or {}).items():
+        typer.echo(f"  {name:<15} total {m['total_return']}  maxDD {m['max_drawdown']}")
+
+
 if __name__ == "__main__":
     app()

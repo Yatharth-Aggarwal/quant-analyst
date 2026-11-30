@@ -93,8 +93,36 @@ All metrics are computed from the shadow store and post-freeze market data only.
 - Any change to the Phase 5a results or criteria.
 - Showing ML in the API or dashboard rankings.
 
+## As built (2026-11-30)
+- **Freeze.**
+  - **Shadow id:** `f238d1855480dad5`; protocol hash `bb6563626318c067`; sklearn 1.9.1, numpy 2.5.5, pandas 3.1.1, Python 3.13.9.
+  - **Training sets:**
+    - GB-21: 210,812 rows on 464 snapshot dates, 2017-12-01 → 2026-10-16. The 2026-10-23 window would close after the cutoff.
+    - GB-63: 206,312 rows on 455 dates, 2017-12-01 → 2026-08-14.
+  - **Determinism:** the two fits were identical. `qa ml-shadow verify` passes: the refit's reference predictions are bit-identical, and the stored files match the lock.
+  - **Storage:** the model files are in `data/ml/shadow/ml_price_v1/models/` (local, like every store under `data/`). They can always be rebuilt from the frozen baseline inputs, and `verify` proves the rebuild is identical.
+- **First shadow date: 2026-11-26.**
+  - This is the first post-freeze date with both nightly v1 and v2 runs; none exist for 23–25 Nov.
+  - Nightly runs for past dates were **not** backfilled, since that would add production v1/v2 runs.
+  - 486 stocks were in the trade set; the regime was bullish with high volatility.
+- **Input-path check, 2026-11-26.** The nightly v1 run's stored raw factors were compared with the LIQUID_500 snapshot of the same date, over the 386 stocks in both:
+  - 23 of the 24 features are **bit-identical**.
+  - `sector_relative_6m` differs (max 0.23), because it is measured against sector peers within each universe.
+  - The two universes share **386 of about 500** stocks. That is less overlap than "heavily" suggests; see deviation 1.
+- **Benchmark.** The research portfolios use the research context's rule: the first preferred benchmark that covers the window to within 10 days. The Nifty 50 TRI comes from manual downloads and currently ends on 2026-11-25. The report states the benchmark's last date. Keep the TRI updated (`docs/guides/data-downloads.md`) or the portfolios fall back to the price index.
+- **Code smoke test.** The report was exercised on a temporary store built from 2025 snapshots, which are **in-sample** for the model, so the numbers mean nothing and were not kept. It confirmed that every path runs: IC tables, Newey-West t, stability, agreement, and the five portfolios.
+- **Nightly pipeline.**
+  - `shadow_models: [ml_price_v1]` adds `qa.ml_shadow_score` after the tracked models in the Celery chain.
+  - The worker image now copies `backtesting` and installs the `ml` extra. It previously had neither, so the shadow step could not have run in Docker.
+- **Tests.** `tests/unit/test_ml_shadow.py` checks:
+  - the cutoff purge;
+  - the trade set, ML percentile, ranking and blend;
+  - that the per-date metrics equal the Phase 5a `evaluate_dates` exactly;
+  - the stability, agreement and IC tables;
+  - that the store never overwrites a date.
+
 ## Results
-*(none yet)*
+*(none yet: the first review is due 2027-05-27)*
 
 ## Deviations
-*(none yet)*
+1. **Universe overlap.** The plan says the two universes "overlap heavily". On 2026-11-26 they share 386 of about 500 stocks. The tracked quantities are unchanged. The difference stays a known limitation of comparing shadow numbers with Phase 5a, and any future pre-registration should choose one universe for both training and scoring.
