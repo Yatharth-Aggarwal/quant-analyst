@@ -35,8 +35,14 @@ This repository implements **Phases 1–4** of the platform roadmap: data and qu
 - **Phase 5a (price-based ML):** run exactly as [pre-registered](docs/plans/phase-5-ml-preregistration.md) on the frozen baseline (`qa ml-study`).
   - `ml_price_v1` was **not accepted**: its residual IC is significant, but the 50/50 combined ranking did not beat v1 across folds or on grid median IR, and the shuffled control was borderline.
   - v1 stays the default. Predictions and combined rankings are kept in their own versioned stores under `data/ml/`.
+- **Phase 5b (ML shadow tracking):** the frozen `ml_price_v1` is scored nightly from the v1 and v2 runs into `data/ml/shadow/` only, and never promoted ([plan](docs/plans/phase-5b-ml-shadow.md)).
+  - `qa ml-shadow freeze|verify|score|report`. The report tracks residual IC at 21 and 63 days, prediction stability, agreement with v1 and v2, and research top-20 portfolios.
 
-Next: decide whether to forward-track `ml_price_v1` as a shadow or pre-register a new ML version (post-freeze data only), then the AI analyst (Phase 6).
+- **Shuffled-control investigation:** a post-hoc record that does not alter Phase 5a ([findings](docs/research/ml-control-investigation.md)).
+  - The control is unbiased. Seed 0 was a tail draw, and across 61 seeds the mean t is about 0.
+  - Noise models scored on real returns spread wider than the permutation null, which informs the design of the next pre-registration.
+
+Next: a new ML pre-registration (post-freeze data only) and the AI analyst (Phase 6) are on hold until shadow tracking is established.
 
 > Research and analytics only. No order execution. Outputs are quantitative research, not investment advice.
 

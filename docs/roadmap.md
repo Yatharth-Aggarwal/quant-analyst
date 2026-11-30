@@ -22,7 +22,8 @@ The platform should answer five questions:
 | — `multi_factor_v2` (separately versioned model) | — | ✅ pre-registered study done; v2 **not accepted**, frozen and forward-tracked beside v1 (reviews 2027-05-27 / 2027-11-27) | [multi-factor-v2](plans/multi-factor-v2.md) |
 | — 4.5 Frozen quantitative baseline | — | ✅ `quant_baseline_v1` frozen and verified bit-identical (`qa baseline verify`); bear overlay documented | [phase-4.5](plans/phase-4.5-baseline.md) |
 | 5. Machine learning | 15–18 | 5a price-based ML run as pre-registered: `ml_price_v1` **not accepted** (significant residual IC, but the combined ranking failed the fold and grid tests and the shuffled control was borderline); v1 stays default | [phase-5 pre-registration + results](plans/phase-5-ml-preregistration.md) |
-| 6. AI Quant Analyst | 19–21 | planned | — |
+| — 5b ML shadow forward-tracking | — | ✅ frozen `ml_price_v1` scored nightly into its own store, never promoted; reviews with v2's (2027-05-27 / 2027-11-27). New ML pre-registration on **hold**. Shuffled-control investigation done: no bias, seed 0 was a tail draw, design recommendations recorded | [phase-5b](plans/phase-5b-ml-shadow.md), [control investigation](research/ml-control-investigation.md) |
+| 6. AI Quant Analyst | 19–21 | **hold** until shadow tracking is established; will explain existing quant outputs (why a stock ranks, factor contributions, what changed, sector standing, risks, thesis trend), not add a scoring model | — |
 | 7. Hardening & release | 22–24 | planned | — |
 
 Decisions taken so far (doc §16):
