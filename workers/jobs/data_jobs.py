@@ -15,6 +15,7 @@ from data_engine.ingestion.fundamentals import ingest_fundamentals
 from data_engine.ingestion.instruments import sync_constituents, sync_instruments
 from data_engine.ingestion.prices import (
     backfill_history,
+    fill_benchmark_gaps,
     ingest_benchmarks,
     ingest_corporate_actions,
     ingest_eod_day,
@@ -49,6 +50,12 @@ def _nse():
     from data_engine.providers.nse_archives import NseArchivesProvider
 
     return NseArchivesProvider()
+
+
+def _nse_indices():
+    from data_engine.providers.nse_indices import NseIndexCloseProvider
+
+    return NseIndexCloseProvider()
 
 
 def _bhav():
@@ -104,9 +111,12 @@ def daily_eod(trade_date: date | None = None, catch_up_days: int = 0, validate_a
     """
     target = trade_date or calendar.latest_expected_session()
     days = [target]
+    bench_start = target - timedelta(days=15)
     with session_scope() as s:
         if catch_up_days:
             start = target - timedelta(days=int(catch_up_days * 7 / 5) + 1)
+            # The benchmark defines the session list, so it must cover the whole catch-up window.
+            bench_start = min(bench_start, start)
             loaded = set(s.scalars(select(DailyPrice.trade_date).where(
                 DailyPrice.source == "nse_bhavcopy", DailyPrice.trade_date >= start).distinct()))
             days = [d for d in calendar.weekdays_between(start, target) if d not in loaded] or [target]
@@ -120,8 +130,10 @@ def daily_eod(trade_date: date | None = None, catch_up_days: int = 0, validate_a
             except NotAvailable:
                 holidays.append(d.isoformat())
         h.summary.update(loaded=loaded, not_available=holidays)
-        h.summary["benchmarks"] = ingest_benchmarks(s, _yf(), benchmark_codes(), target - timedelta(days=15),
-                                                    target, h)
+        h.summary["benchmarks"] = ingest_benchmarks(s, _yf(), benchmark_codes(), bench_start, target, h)
+        traded = list(s.scalars(select(DailyPrice.trade_date).where(
+            DailyPrice.source == "nse_bhavcopy", DailyPrice.trade_date.between(bench_start, target)).distinct()))
+        h.summary["benchmarks_from_nse"] = fill_benchmark_gaps(s, _nse_indices(), benchmark_codes(), traded, h)
     out = dict(h.summary)
     if validate_after and loaded:
         out["validation"] = validate(as_of=max(date.fromisoformat(x["date"]) for x in loaded))

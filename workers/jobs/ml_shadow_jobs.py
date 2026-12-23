@@ -34,6 +34,7 @@ from backtesting.ml.dataset import build_dataset
 from backtesting.ml.walkforward import design
 from backtesting.research.factor_ic import forward_returns
 from common.settings import PROJECT_ROOT, get_settings
+from data_engine.calendar import scored_late
 from workers.jobs.baseline_jobs import canon, canon_json, frame_digest
 
 log = logging.getLogger(__name__)
@@ -248,6 +249,7 @@ def score(as_of: date | None = None, model: str = "ml_price_v1") -> dict:
         t1, t2 = score_repo.run_table(s, r1.id), score_repo.run_table(s, r2.id)
         diag = r1.diagnostics or {}
         ids = {"v1": r1.id, "v2": r2.id}
+        late = any(scored_late(d, t) for t in (r1.started_at, r2.started_at, datetime.now(UTC)))
     regime, vol = diag.get("regime", "unknown"), diag.get("vol_state", "unknown")
     frame = S.shadow_frame(d, t1, t2, regime, vol, models)
     n_trade = int(frame["in_trade_set"].sum())
@@ -255,7 +257,7 @@ def score(as_of: date | None = None, model: str = "ml_price_v1") -> dict:
         raise RuntimeError(f"{d}: only {n_trade} stocks eligible in both v1 and v2")
     meta = {"date": d.isoformat(), "shadow_id": lock["shadow_id"], "model_version": P.MODEL_VERSION,
             "runs": ids, "universe": universe, "regime": regime, "vol_state": vol, "n_rows": len(frame),
-            "n_trade_set": n_trade, "versions": _versions(), "code_version": code_version(),
+            "n_trade_set": n_trade, "scored_late": late, "versions": _versions(), "code_version": code_version(),
             "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
     status = write_frame(store_dir(lock["shadow_id"]), d, frame, meta)
     if status == "kept_existing":
@@ -274,6 +276,12 @@ def load_store(shadow_id: str) -> dict:
     if not directory.exists():
         return {}
     return {pd.Timestamp(p.stem): pd.read_parquet(p) for p in sorted(directory.glob("[0-9]*.parquet"))}
+
+
+def late_dates(shadow_id: str) -> list[str]:
+    """Stored dates that were scored late (``scored_late`` in their metadata), so reviews can split them out."""
+    return [p.stem for p in sorted(store_dir(shadow_id).glob("[0-9]*.json"))
+            if json.loads(p.read_text(encoding="utf-8")).get("scored_late")]
 
 
 def _market(start: date, end: date):
@@ -358,6 +366,7 @@ def report(save: bool = True) -> dict:
     frames = load_store(lock["shadow_id"])
     out = {"label": "ml_price_v1 SHADOW tracking: descriptive only, never used for promotion",
            "shadow_id": lock["shadow_id"], "plan": lock["plan"], "n_dates": len(frames),
+           "late_dates": late_dates(lock["shadow_id"]),
            "generated_at": datetime.now(UTC).isoformat(timespec="seconds")}
     if not frames:
         return out | {"status": "no shadow predictions yet"}

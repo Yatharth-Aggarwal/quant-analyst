@@ -106,28 +106,36 @@ Then confirm that nothing was lost:
 3. Extract `quant_baseline_v1.tar` at the project root if a copy exists anywhere, then run `qa baseline verify`. **Without that archive the frozen baseline cannot be verified**, and a rebuilt history will not be bit-identical to it.
 4. The nightly forward record (v1, v2 and shadow from 2026-11-26) exists only in the original database. A rebuild starts it again from the first night here. Record that under Deviations in `docs/plans/multi-factor-v2.md` and `docs/plans/phase-5b-ml-shadow.md`.
 
-## 4. Start the pipeline
+## 4. Start the nightly run
+
+On this laptop, Windows Task Scheduler runs the pipeline, using the tested `.venv` (add or refresh the task with this; no admin rights needed):
 
 ```powershell
-docker compose --profile workers up -d --build
+powershell -ExecutionPolicy Bypass -File D:\Nightowlery\quant-analyst\scripts\install-nightly.ps1
 ```
 
-Every container restarts by itself after a reboot, once Docker Desktop is running. The schedule (Asia/Kolkata):
-
-| When | What |
+| When (India time) | What |
 |---|---|
-| Mon–Fri 19:00, plus retries at 21:00 and 23:00 | bhavcopy, then scoring of every session still missing (catch-up), then the shadow |
-| Every day 08:30 | the same pipeline again, which catches a night the laptop was off |
-| Saturday 09:00 | fundamentals, corporate actions |
-| Sunday 08:00 | universe sync |
+| Every night 00:15 | prices, index levels and checks, then scoring of every session still missing, then the shadow |
+| Again at 02:15, 04:15 and 06:00 | the same, only if an earlier run failed or prices were not out yet |
+| Once a week, after the scoring | Nifty 500 list, company results and corporate actions |
 
-The catch-up only scores a session once that session's bhavcopy is loaded. It never goes back before a model's first run, and it looks back at most 14 days. A laptop that was off for more than two weeks needs `qa catch-up --days N` by hand.
+- **Nothing to do:** if the last good run already covers the latest session, a run stops at once and does not start Docker.
+- **Laptop was off or asleep:** the missed run starts soon after it is on again. Docker Desktop is started if it is closed.
+- **Alerts:** a failed run shows a Windows alert from "Quant Analyst" that stays until dismissed, and another one when it works again. A run also counts as failed when it finishes but a day is still without scores.
+- **Files:** the result of the last run is in `data\logs\nightly\status.json`, the log is next to it.
+- **By hand:** run `scripts\nightly.ps1`. `scripts\nightly.ps1 -TestAlert` shows a sample alert. `scripts\install-nightly.ps1 -Remove` switches it off.
+- **On time or late:** a session scored before the next weekday's 09:15 market open is on time. Anything later is marked `scored_late`.
+
+The catch-up only scores a session once that session's prices are loaded. It never goes back before a model's first run, and it looks back at most 14 days. Older gaps raise an alert and need `qa catch-up --days N` by hand.
+
+The Celery containers (`docker compose --profile workers up -d --build`) do the same job on a Linux server. **Don't run both on one machine**: they would score the same sessions twice. The containers also install unpinned library versions and have no alert.
 
 ## 5. Keep the laptop able to run it
 
 - Keep it plugged in. In **Control Panel → Power Options → Choose what closing the lid does**, set **When I close the lid → Plugged in** to **Do nothing**.
 - Leave it signed in, or Docker Desktop doesn't start.
-- Set Windows Update **active hours** to cover 18:30–00:00, so it doesn't restart during the evening run.
+- Set Windows Update **active hours** to cover 00:00 to 07:00, so it doesn't restart during the nightly run.
 
 ## 6. Daily check and backups
 
@@ -137,9 +145,9 @@ Daily (one minute):
 .venv\Scripts\qa catch-up --dry-run
 ```
 
-Every list under `missing` should be empty, or hold only today before 19:00.
+Every list under `missing` should be empty, or hold only the latest session before 00:15.
 
-Weekly backups go off this machine. Run `scripts\backup.ps1` to write a database dump to `data\backups\db\`, then copy it, with `data\`, to an external drive or cloud storage.
+Backups: the task "Nightowlery weekly backup" (Sunday 03:00) runs `D:\Nightowlery\_office\backup\backup.ps1`. It dumps this database with `scripts\backup.ps1`, then copies the whole Nightowlery folder to `C:\Nightowlery-Backup`. A test restore of the 23 Dec 2026 dump matched the live database on all six tables compared.
 
 ## 7. Manual chores that stay manual
 

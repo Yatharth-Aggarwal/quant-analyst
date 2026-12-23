@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from common.settings import get_settings
+from data_engine.calendar import scored_late
 from database.repositories import fundamentals as fund_repo
 from database.repositories import instruments as inst_repo
 from database.repositories import prices as price_repo
@@ -29,6 +30,7 @@ def compute_scores(as_of: date | None = None, model: str = "multi_factor_v1",
     config = load_scoring_config(model)
     index_code = index_code or default_index()
     t0 = time.monotonic()
+    started = datetime.now(UTC)
 
     with session_scope() as s:
         if as_of is None:
@@ -66,6 +68,7 @@ def compute_scores(as_of: date | None = None, model: str = "multi_factor_v1",
             diagnostics = {
                 **result.diagnostics, "universe": uni_info, "regime": regime.get("regime"),
                 "vol_state": regime.get("vol_state"), "data_quality_blocked": len(blocked),
+                "scored_late": scored_late(as_of, started),
                 "fundamentals_rows": int(len(fundamentals)),
                 "pit_quality": fundamentals["pit_quality"].value_counts().to_dict() if len(fundamentals) else {},
                 "timing_s": {"load": round(t_load - t0, 2), "compute": round(t_compute - t_load, 2)},

@@ -14,6 +14,7 @@ from data_engine.providers.base import (
     CorporateActionsProvider,
     EodPriceProvider,
     HistoricalPriceProvider,
+    NotAvailable,
 )
 from data_engine.validation import reconcile_closes
 from database.repositories import prices as price_repo
@@ -92,6 +93,50 @@ def ingest_benchmarks(session: Session, provider: BenchmarkProvider, index_codes
     return out
 
 
+def fill_benchmark_gaps(session: Session, provider, index_codes: list[str], traded: list[date],
+                        handle: RunHandle) -> dict:
+    """Load NSE's own index close for each traded date the main benchmark source has not published."""
+    out: dict = {}
+    for code in index_codes:
+        if not traded:
+            break
+        have = {ts.date() for ts in price_repo.load_benchmark(session, code, min(traded), max(traded)).index}
+        for d in (x for x in sorted(traded) if x not in have):
+            try:
+                handle.add(price_repo.upsert_benchmark(session, code, provider.fetch_day(code, d), provider.name))
+                out.setdefault(code, []).append(d.isoformat())
+            except NotAvailable:
+                continue
+            except Exception as exc:
+                handle.error(f"index close {code} {d} failed: {exc}")
+    session.commit()
+    return out
+
+
+MAX_ACTION_CHANGE = 0.20
+
+
+def keep_recorded_actions(new: pd.DataFrame, stored: pd.DataFrame) -> tuple[pd.DataFrame, list[dict]]:
+    """Drop vendor rows that would change a recorded dividend or split by more than MAX_ACTION_CHANGE.
+
+    What was paid in the past does not change. Around a split, yfinance rescales its dividend history
+    and split list at different moments, and a refresh in between once multiplied every past Bosch
+    dividend by five. The recorded value stays and the conflict is returned for the job's error list."""
+    if new.empty or stored.empty:
+        return new, []
+    key = ["instrument_id", "ex_date", "action_type"]
+    old = stored.assign(ex_date=pd.to_datetime(stored["ex_date"])).set_index(key)[["ratio", "amount"]].astype(float)
+    n = new.assign(ex_date=pd.to_datetime(new["ex_date"]))
+    was = old.reindex(pd.MultiIndex.from_frame(n[key])).set_axis(new.index)
+    bad = pd.Series(False, index=new.index)
+    for col in ("ratio", "amount"):
+        value = pd.to_numeric(new[col], errors="coerce")
+        bad |= (value / was[col] - 1).abs() > MAX_ACTION_CHANGE
+    conflicts = [{"symbol": r.symbol, "ex_date": str(r.ex_date), "action_type": r.action_type}
+                 for r in new[bad].itertuples()]
+    return new[~bad], conflicts
+
+
 def ingest_corporate_actions(session: Session, provider: CorporateActionsProvider, instruments: pd.DataFrame,
                              handle: RunHandle, batch: int = 25) -> int:
     sym_to_id = dict(zip(instruments["symbol"], instruments["instrument_id"], strict=True))
@@ -103,6 +148,11 @@ def ingest_corporate_actions(session: Session, provider: CorporateActionsProvide
         if df.empty:
             continue
         df = df.assign(instrument_id=df["symbol"].map(sym_to_id))
+        df, conflicts = keep_recorded_actions(df, price_repo.load_actions(session, [sym_to_id[s] for s in chunk]))
+        for sym in sorted({c["symbol"] for c in conflicts}):
+            mine = [c for c in conflicts if c["symbol"] == sym]
+            handle.error(f"{sym}: kept {len(mine)} recorded corporate action(s), the vendor's values changed "
+                         f"(first {mine[0]['action_type']} {mine[0]['ex_date']})")
         n = price_repo.upsert_actions(session, df, provider.name)
         session.commit()
         total += n

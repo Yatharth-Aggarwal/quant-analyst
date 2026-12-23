@@ -132,7 +132,7 @@ async function Screener({ searchParams }: { searchParams: PageProps<"/rankings">
           <MetaLine
             items={[
               `${String(meta.universe)} · ${String(meta.n_eligible)} of ${String(meta.n_scored)} eligible`,
-              `as of ${date(meta.as_of)}`,
+              `as of ${date(meta.as_of)}${meta.scored_late ? " (scored late, not a live prediction)" : ""}`,
               `model ${meta.model_version} (${String(meta.config_hash)})`,
               `weights ${SUBSCORES.map((s) => `${SUBSCORE_LABEL[s]} ${Math.round((weights?.[s] ?? 0) * 100)}`).join(" · ")}`,
             ]}

@@ -235,6 +235,20 @@ def catch_up(days: int = typer.Option(14, help="look back this many calendar day
         raise typer.Exit(1)
 
 
+@app.command("nightly")
+def nightly(if_needed: bool = typer.Option(False, "--if-needed", help="exit 3 at once when there is nothing to do; "
+                                                                      "does not touch the database")) -> None:
+    """The whole nightly run plus a check of its result (scripts/nightly.ps1 runs this on a schedule)."""
+    from workers.jobs import nightly as job
+
+    if if_needed:
+        raise typer.Exit(0 if job.is_needed(job.read_status()) else 3)
+    status = job.run()
+    _print(status)
+    if not status["ok"]:
+        raise typer.Exit(1)
+
+
 @app.command("coverage")
 def coverage() -> None:
     """Show stored price rows per source and system freshness."""

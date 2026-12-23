@@ -30,7 +30,8 @@ def _run_or_404(session: Session, model: str, as_of: date | None, universe: str 
 def _run_meta(run) -> dict:
     return {"run_id": run.id, "config_hash": run.config_hash, "universe": run.universe,
             "survivorship_fallback": (run.diagnostics or {}).get("universe", {}).get("survivorship_fallback"),
-            "regime": (run.diagnostics or {}).get("regime"), "vol_state": (run.diagnostics or {}).get("vol_state")}
+            "regime": (run.diagnostics or {}).get("regime"), "vol_state": (run.diagnostics or {}).get("vol_state"),
+            "scored_late": (run.diagnostics or {}).get("scored_late")}
 
 
 @router.get("/models")
