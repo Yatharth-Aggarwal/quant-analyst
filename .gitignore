@@ -7,6 +7,6 @@ __pycache__/
 .coverage
 htmlcov/
 .env
-data/
+/data/
 build/
 dist/
