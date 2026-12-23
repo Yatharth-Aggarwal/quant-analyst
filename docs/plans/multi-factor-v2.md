@@ -108,6 +108,7 @@ v2 is therefore **not accepted**. v1 stays the default. v2 is frozen as `config/
    - **Numbers that moved.** T's long-window IR went 0.5926 → 0.5928 and its IC t-statistic 3.37 → 3.37. v2's grid median IR went **0.353 → 0.359** (long; v1 0.391) and **0.606 → 0.593** (fundamental; v1 0.586).
    - **Post-hoc diagnostic (no overlay), re-run.** Headline IR is unchanged. Grid median IR went 0.529 → **0.524** (long) and 0.777 → **0.769** (fundamental), so the conclusion under deviation 2 stands.
    - **Where the outputs are.** The original outputs are kept in `data/logs/v2_study_original/`. The re-run replaced `data/logs/v2_study.json` and the `v2_study` research record.
+5. **Catch-up for missed nights (2026-12-21, before the first forward review).** Forward tracking now fills sessions the nightly run missed (machine asleep or off, bhavcopy late) through `workers/jobs/catch_up.py`, with the rules recorded in `docs/plans/phase-5b-ml-shadow.md`, deviation 2. The models and the review rules are unchanged.
 
 ### What this means
 - The nightly v2 **score** is exactly S + T + Q1. The overlay is a portfolio rule, not part of the score, so forward tracking tests the score changes directly.

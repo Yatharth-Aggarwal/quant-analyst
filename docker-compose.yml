@@ -3,6 +3,7 @@ name: quant-analyst
 services:
   db:
     image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: quant
       POSTGRES_PASSWORD: quant
@@ -20,6 +21,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     ports:
       - "6379:6379"
     healthcheck:
@@ -35,6 +37,7 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/Dockerfile
+    restart: unless-stopped
     command: celery -A workers.celery_app worker --loglevel=INFO --concurrency=2
     env_file: .env
     environment:
@@ -51,13 +54,19 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/Dockerfile
-    command: celery -A workers.celery_app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
+    restart: unless-stopped
+    # The schedule file lives in a volume so beat remembers its last run across restarts and
+    # fires a run it missed while the machine was asleep or off.
+    command: celery -A workers.celery_app beat --loglevel=INFO --schedule=/beat/celerybeat-schedule
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://quant:quant@db:5432/quant
       REDIS_URL: redis://redis:6379/0
+    volumes:
+      - beatstate:/beat
     depends_on:
       redis: { condition: service_healthy }
 
 volumes:
   pgdata:
+  beatstate:

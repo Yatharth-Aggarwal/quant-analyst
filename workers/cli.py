@@ -220,6 +220,21 @@ def score(as_of: str = typer.Option(None, help="YYYY-MM-DD (default: latest benc
     _print(compute_scores(_date(as_of), model, index_code, actor="cli"))
 
 
+@app.command("catch-up")
+def catch_up(days: int = typer.Option(14, help="look back this many calendar days"),
+             dry_run: bool = typer.Option(False, "--dry-run", help="only list what is missing")) -> None:
+    """Score every session the nightly runs missed (tracked models, then shadow models)."""
+    from workers.jobs.catch_up import plan, run
+
+    if dry_run:
+        _print(plan(days))
+        return
+    out = run(days, actor="cli")
+    _print({"scored": out["scored"], "failed": out["failed"]})
+    if out["failed"]:
+        raise typer.Exit(1)
+
+
 @app.command("coverage")
 def coverage() -> None:
     """Show stored price rows per source and system freshness."""

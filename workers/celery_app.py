@@ -49,23 +49,31 @@ def ml_shadow_score_task(_previous=None, model: str = "ml_price_v1") -> dict:
     return score(model=model)
 
 
+@celery.task(name="qa.catch_up")
+def catch_up_task(_previous=None, days: int = 14) -> dict:
+    """Score every missed session for each tracked model, then the shadow models (workers/jobs/catch_up.py)."""
+    from workers.jobs.catch_up import run
+
+    return run(days=days, actor="celery")
+
+
 @celery.task(name="qa.eod_pipeline")
 def eod_pipeline_task() -> str:
-    """Daily: bhavcopy + validation, a fresh scoring snapshot for every tracked model, then the
-    shadow ML models (which read those runs)."""
-    from common.settings import universe_config
-
-    cfg = universe_config()
-    models = cfg.get("tracked_models") or ["multi_factor_v1"]
-    steps = [daily_eod_task.s()] + [compute_scores_task.s(model=m) for m in models]
-    steps += [ml_shadow_score_task.s(model=m) for m in cfg.get("shadow_models") or []]
-    result = chain(*steps).apply_async()
+    """Daily: bhavcopy + validation, then a scoring snapshot for every tracked model on every session
+    still missing one (today's included), then the shadow ML models (which read those runs).
+    Idempotent: a re-run with nothing missing only refreshes the bhavcopy."""
+    result = chain(daily_eod_task.s(), catch_up_task.s()).apply_async()
     return result.id
 
 
 celery.conf.beat_schedule = {
     # NSE bhavcopy is published in the evening IST; run after it is available.
     "eod-pipeline": {"task": "qa.eod_pipeline", "schedule": crontab(hour=19, minute=0, day_of_week="mon-fri")},
+    # Re-tries for a machine that was asleep at 19:00 or a bhavcopy published late. The pipeline is
+    # idempotent, so these only do work when something is missing.
+    "eod-pipeline-retry": {"task": "qa.eod_pipeline",
+                           "schedule": crontab(hour="21,23", minute=0, day_of_week="mon-fri")},
+    "eod-pipeline-morning": {"task": "qa.eod_pipeline", "schedule": crontab(hour=8, minute=30)},
     "weekly-universe": {"task": "qa.sync_universe", "schedule": crontab(hour=8, minute=0, day_of_week="sun")},
     "weekly-fundamentals": {"task": "qa.refresh_fundamentals",
                             "schedule": crontab(hour=9, minute=0, day_of_week="sat")},

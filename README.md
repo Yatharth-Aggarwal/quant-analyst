@@ -126,9 +126,11 @@ The API must be running on port 8001.
 docker compose --profile workers up -d --build    # Celery worker + beat (Asia/Kolkata)
 ```
 
+Running everything on one Windows laptop (WSL, Docker, moving data across, backups): [docs/guides/windows-base-setup.md](docs/guides/windows-base-setup.md). `qa catch-up --dry-run` lists any session the nightly runs missed.
+
 | Schedule | Task |
 |---|---|
-| Mon–Fri 19:00 | `daily_eod` (bhavcopy, benchmarks, validation), then `compute_scores` |
+| Mon–Fri 19:00 (retries 21:00, 23:00) and daily 08:30 | `daily_eod` (bhavcopy, benchmarks, validation), then `catch_up`: scores every session still missing for each tracked model, then the shadow models |
 | Saturday 09:00 | fundamentals, corporate actions, adjustment factors |
 | Sunday 08:00 | universe sync (equity list + index snapshot) |
 
