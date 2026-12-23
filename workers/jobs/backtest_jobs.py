@@ -103,11 +103,11 @@ class ResearchContext:
     """Market data + snapshot panel loaded once and reused for many backtests."""
 
     def __init__(self, model: str = "multi_factor_v1", start: date | None = None, end: date | None = None,
-                 market: MarketData | None = None):
+                 market: MarketData | None = None, universe: str | None = None):
         """``market`` given (e.g. the frozen quant baseline's inputs) replaces the database load."""
         t0 = time.monotonic()
         self.config = load_scoring_config(model)
-        self.universe = historical_universe_config()["code"]
+        self.universe = universe or historical_universe_config()["code"]
         long = snapshots.load_panel(self.universe, self.config.model_version, self.config.config_hash, start, end)
         if long.empty:
             raise RuntimeError("no historical snapshots: run `qa score-history` first")
@@ -269,7 +269,11 @@ def _spec(strategy: str | StrategySpec | dict) -> StrategySpec:
 def run_strategy(strategy, start: date | None = None, end: date | None = None, cost: str | CostModel = "india_delivery_v1",
                  capital: float = 1e7, experiment: str | None = None, save: bool = True,
                  ctx: ResearchContext | None = None, score_fn=None, respect_coverage: bool = True,
-                 cash_rate: float = 0.0) -> dict:
+                 cash_rate: float = 0.0, rules: str = "rules_v1", rule_options: dict | None = None) -> dict:
+    """``rules``: ``rules_v1`` is the original simulator (pinned by quant_baseline_v1); ``rules_v2`` is the
+    corrected one (docs/plans/phase-4.6-corrected-backtests.md), with optional ``rule_options``."""
+    if rules not in ("rules_v1", "rules_v2"):
+        raise ValueError(f"unknown backtest rules {rules!r}")
     ctx = ctx or get_context()
     spec = _spec(strategy)
     if spec.signal.type == "composite" and spec.signal.weights == "walk_forward" and score_fn is None:
@@ -284,8 +288,14 @@ def run_strategy(strategy, start: date | None = None, end: date | None = None, c
     if eff > start_ts:
         notes.append(f"start moved from {start_ts.date()} to {eff.date()}: signal coverage < 50% before")
         start_ts = eff
-    result = run_backtest(spec, ctx.market, ctx.panel, cost_model, start_ts, end_ts, capital, score_fn=score_fn,
-                          regimes=ctx.regimes, cash_rate=cash_rate)
+    if rules == "rules_v2":
+        from backtesting.engine.simulator_v2 import run_backtest_v2
+
+        result = run_backtest_v2(spec, ctx.market, ctx.panel, cost_model, start_ts, end_ts, capital,
+                                 score_fn=score_fn, regimes=ctx.regimes, cash_rate=cash_rate, **(rule_options or {}))
+    else:
+        result = run_backtest(spec, ctx.market, ctx.panel, cost_model, start_ts, end_ts, capital, score_fn=score_fn,
+                              regimes=ctx.regimes, cash_rate=cash_rate)
     if cash_rate:
         notes.append(f"uninvested weight earns {cash_rate:.1%} a year")
     if result.nav.empty:

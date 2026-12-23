@@ -168,6 +168,11 @@ async function StudySection() {
         experiment ran ({s.pre_registration}). Study run {s.stamp}; rescoring v1 reproduced its stored scores exactly (max difference{" "}
         {s.identity_max_abs_diff}).
       </Caveat>
+      <Caveat>
+        <b>Original backtest rules.</b> The study figures on this page come from before the December 2026 correction (ETFs in the stock list, a 10%
+        position limit that could be broken, sales without a price). Corrected, v2 with its overlay is still not accepted. The nightly scores were
+        never affected. Details: docs/plans/phase-4.6-corrected-backtests.md.
+      </Caveat>
 
       <Card title="Acceptance test (pre-registered)" subtitle="v2 = v1 + the adopted changes; judged against v1 with the same costs and universe">
         <ul className="space-y-1.5 text-sm">

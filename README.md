@@ -32,6 +32,9 @@ This repository implements **Phases 1–4** of the platform roadmap: data and qu
 
 - **Frozen quantitative baseline (Phase 4.5):** `quant_baseline_v1` pins v1 top 20, v2 top 20 and v2 top 20 with the bear overlay, with their inputs and results ([details](docs/plans/phase-4.5-baseline.md)).
   - `qa baseline verify` re-runs them and requires bit-identical results. Data drift in the live database is reported separately.
+- **Corrected baseline (Phase 4.6):** `quant_baseline_v2` is the reference for new work. It fixes three errors in the original backtests: funds ranked as shares, a position limit that could be broken, and sales without a price ([plan and results](docs/plans/phase-4.6-corrected-backtests.md)).
+  - `qa baseline verify --id quant_baseline_v2` checks it. `quant_baseline_v1` stays frozen as the earlier record.
+  - The nightly scores were never affected.
 - **Phase 5a (price-based ML):** run exactly as [pre-registered](docs/plans/phase-5-ml-preregistration.md) on the frozen baseline (`qa ml-study`).
   - `ml_price_v1` was **not accepted**: its residual IC is significant, but the 50/50 combined ranking did not beat v1 across folds or on grid median IR, and the shuffled control was borderline.
   - v1 stays the default. Predictions and combined rankings are kept in their own versioned stores under `data/ml/`.
@@ -126,7 +129,7 @@ The API must be running on port 8001.
 docker compose --profile workers up -d --build    # Celery worker + beat (Asia/Kolkata)
 ```
 
-Running everything on one Windows laptop (WSL, Docker, moving data across, backups): [docs/guides/windows-base-setup.md](docs/guides/windows-base-setup.md). `qa catch-up --dry-run` lists any session the nightly runs missed.
+Running everything on one Windows laptop (WSL, Docker, moving data across, backups): [docs/guides/windows-base-setup.md](docs/guides/windows-base-setup.md). `qa catch-up --dry-run` lists any session the nightly runs missed. On that laptop Windows Task Scheduler runs the pipeline (`scripts/install-nightly.ps1`) instead of these containers; don't run both.
 
 | Schedule | Task |
 |---|---|

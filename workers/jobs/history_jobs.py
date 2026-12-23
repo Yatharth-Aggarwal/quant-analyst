@@ -34,6 +34,9 @@ def historical_universe_config() -> dict:
             "window": int(cfg.get("window", 126)), "min_history": int(cfg.get("min_history", 252))}
 
 
+CORRECTED_UNIVERSE = "LIQUID_500_EQ"   # ordinary shares only; docs/plans/phase-4.6-corrected-backtests.md
+
+
 def snapshot_dates(sessions: pd.DatetimeIndex, start: date, end: date, freq: str = "W") -> list[date]:
     """Last session of each week (W) / month (M) / quarter (Q) within [start, end]."""
     s = pd.Series(sessions, index=sessions)

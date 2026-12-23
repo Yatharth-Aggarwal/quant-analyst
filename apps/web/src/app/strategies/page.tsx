@@ -50,6 +50,13 @@ export default function StrategiesPage(props: PageProps<"/strategies">) {
           backtests; any change becomes a new model version validated out of sample.
         </Caveat>
       </div>
+      <div className="mb-5">
+        <Caveat>
+          <b>Original backtest rules.</b> These figures come from before the December 2026 correction, which removed ETFs from the stock list, fixed the
+          10% position limit and stopped sales on days without a price. Corrected top-20 results since 2017: v1 17.5% a year (shown before as 16.7%),
+          v2 16.9% (16.7%), Nifty 50 TRI 12.3%. Details: docs/plans/phase-4.6-corrected-backtests.md.
+        </Caveat>
+      </div>
       <Suspense fallback={<Skeleton h={900} />}>
         <Content searchParams={props.searchParams} />
       </Suspense>

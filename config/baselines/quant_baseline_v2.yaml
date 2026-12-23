@@ -1,0 +1,56 @@
+# Corrected quantitative baseline (Phase 4.6). docs/plans/phase-4.6-corrected-backtests.md
+#
+# Same window, strategies, scoring configs, costs and benchmark as quant_baseline_v1. What changed:
+#   universe LIQUID_500_EQ  ordinary shares only, no ETFs or liquid funds
+#   rules    rules_v2       position and sector limits hold together; nothing trades without a price
+#
+# quant_baseline_v1 stays frozen as the earlier record. Do not edit after the lock is committed:
+# a changed baseline is a new baseline_id.
+
+baseline_id: quant_baseline_v2
+frozen_on: 2026-12-23
+universe: LIQUID_500_EQ
+rules: rules_v2
+market_inputs_from: quant_baseline_v1   # frozen market data; live prices are not read
+
+window:
+  start: 2017-12-01
+  snapshot_end: 2026-11-20
+  session_end: 2026-11-26
+  fundamental_start: 2023-05-26
+
+cost_model: india_delivery_v1
+capital: 10000000
+cash_rate: 0.0
+
+models:
+  multi_factor_v1: 335901e7af9b892f
+  multi_factor_v2: c4838b4baae93a30
+
+strategies:
+  - id: v1_top20
+    model: multi_factor_v1
+    role: default model
+    strategy: multi_factor_v1
+
+  - id: v2_top20
+    model: multi_factor_v2
+    role: candidate score (S + T + Q1), no overlay
+    spec:
+      name: multi_factor_v2_top20
+      description: Frozen multi_factor_v2 score; top 20 by its sector-neutral rank, monthly, equal weight.
+      signal: {type: subscore, column: rank, higher_is_better: false}
+      rebalance: M
+      requires_fundamentals: true
+      portfolio: {top_n: 20, weighting: equal}
+
+  - id: v2_top20_bear
+    model: multi_factor_v2
+    role: candidate score + bear-market exposure overlay (portfolio rule)
+    spec:
+      name: multi_factor_v2_top20_bear
+      description: As v2_top20, holding 50% equities / 50% cash when the Nifty 50 regime is bearish at the signal date.
+      signal: {type: subscore, column: rank, higher_is_better: false}
+      rebalance: M
+      requires_fundamentals: true
+      portfolio: {top_n: 20, weighting: equal, regime_exposure: {bearish: 0.5}}

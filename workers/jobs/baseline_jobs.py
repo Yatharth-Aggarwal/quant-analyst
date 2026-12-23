@@ -40,7 +40,7 @@ from workers.jobs.backtest_jobs import (
     load_benchmarks,
     run_strategy,
 )
-from workers.jobs.history_jobs import historical_universe_config
+from workers.jobs.history_jobs import CORRECTED_UNIVERSE, historical_universe_config
 
 log = logging.getLogger(__name__)
 
@@ -219,13 +219,15 @@ def run_all(defn: dict, inputs: dict) -> dict:
     for entry in defn["strategies"]:
         model = entry["model"]
         if model not in ctxs:
-            ctxs[model] = ResearchContext(model, w["start"], w["snapshot_end"], market=market)
+            ctxs[model] = ResearchContext(model, w["start"], w["snapshot_end"], market=market,
+                                          universe=defn["universe"])
         ctx, spec = ctxs[model], strategy_spec(entry)
         out[entry["id"]] = {}
         for window in WINDOWS:
             start = w["start"] if window == "long" else w["fundamental_start"]
             res = run_strategy(spec, start=start, end=w["session_end"], cost=defn["cost_model"],
-                               capital=float(defn["capital"]), save=False, ctx=ctx, cash_rate=float(defn["cash_rate"]))
+                               capital=float(defn["capital"]), save=False, ctx=ctx, cash_rate=float(defn["cash_rate"]),
+                               rules=rules_of(defn))
             r = res["result"]
             out[entry["id"]][window] = canon({
                 "spec_hash": spec.hash, "benchmark": res["benchmark"], "metrics": res["metrics"],
@@ -243,9 +245,15 @@ def summary(results: dict) -> dict:
             for sid, wins in results.items()}
 
 
+def rules_of(defn: dict) -> str:
+    """Backtest rules of a baseline; definitions older than the setting use the original simulator."""
+    return defn.get("rules", "rules_v1")
+
+
 def pinned_state(defn: dict) -> dict:
     """Everything outside the inputs that a result depends on, read from the current code/config."""
-    universe = historical_universe_config()["code"]
+    # only corrected baselines may name another universe; the original one must match the live setting
+    universe = CORRECTED_UNIVERSE if rules_of(defn) == "rules_v2" else historical_universe_config()["code"]
     return {"universe": universe,
             "models": {m: load_scoring_config(m).config_hash for m in defn["models"]},
             "cost_model_hash": load_cost_model(defn["cost_model"]).hash,
@@ -275,7 +283,10 @@ def freeze(baseline_id: str = DEFAULT_BASELINE, force: bool = False, config_dir:
     _check_models(defn, state)
     w = defn["window"]
 
-    live = load_live_inputs(defn)
+    source = defn.get("market_inputs_from")     # corrected baselines keep the original's market data
+    live = load_frozen_inputs(inputs_dir(source, data_root)) if source else load_live_inputs(defn)
+    if live is None:
+        raise FileNotFoundError(f"frozen inputs of {source} are missing")
     d = inputs_dir(baseline_id, data_root)
     save_inputs(live, d)
     frozen = load_frozen_inputs(d)
