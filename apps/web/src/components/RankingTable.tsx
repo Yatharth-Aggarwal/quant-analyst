@@ -2,6 +2,7 @@ import Link from "next/link";
 import { crore, num, pct } from "@/lib/format";
 import { SUBSCORES, type RankingRow } from "@/lib/types";
 import { SUBSCORE_SHORT } from "@/lib/format";
+import { helpKey } from "@/lib/glossary";
 import { ScoreCell, StockLink, Th } from "./ui";
 
 export type QueryState = Record<string, string | undefined>;
@@ -19,7 +20,7 @@ function SortTh({ col, label, base, q, className = "", title }: { col: string; l
   const desc = q.desc === undefined ? defaultDesc : q.desc === "1";
   const nextDesc = active ? !desc : defaultDesc;
   return (
-    <Th className={className} title={title}>
+    <Th className={className} title={title} help={helpKey(col in SUBSCORE_SHORT ? col : label)}>
       <Link href={href(base, q, { sort: col, desc: nextDesc === defaultDesc ? undefined : nextDesc ? "1" : "0", page: undefined })} className={active ? "text-ink" : "hover:text-ink"}>
         {label}
         {active && <span aria-hidden> {desc ? "↓" : "↑"}</span>}

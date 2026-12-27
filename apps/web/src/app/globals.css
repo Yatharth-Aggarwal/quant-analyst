@@ -94,3 +94,70 @@ a.link {
 a.link:hover {
   text-decoration: underline;
 }
+
+/* "?" marks (components/Help.tsx) */
+.help {
+  display: inline-block;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.help-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px solid var(--text-muted);
+  color: var(--text-secondary);
+  font: 700 10px/1 var(--font-sans);
+  cursor: help;
+  anchor-name: var(--help-anchor);
+}
+.help-mark::after {
+  content: "";
+  position: absolute;
+  inset: -9px; /* a thumb-sized target around a small mark */
+}
+.help-mark:hover,
+.help-mark:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.help-tip {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.22);
+  font: 400 13px/1.45 var(--font-sans);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+}
+.help-title,
+.help-line {
+  display: block;
+}
+.help-title {
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+.help-more {
+  margin-top: 6px;
+  color: var(--text-secondary);
+}
+@supports (position-area: bottom) {
+  .help-tip {
+    position-anchor: var(--help-anchor);
+    position-area: bottom;
+    position-try-fallbacks: flip-block;
+    margin: 6px;
+    inset: auto;
+  }
+}

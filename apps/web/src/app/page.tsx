@@ -63,7 +63,7 @@ async function MarketTiles() {
         {r ? (
           <div className="grid grid-cols-2 gap-3">
             <Stat label="Nifty vs 200DMA" value={pct(r.inputs.pct_vs_sma200, 1, true)} />
-            <Stat label="Volatility" value={<span className="capitalize">{r.vol_state}</span>} sub={`${pct(r.inputs.vol_percentile_3y, 0)} pctile (3y)`} />
+            <Stat label="Volatility" help="volstate" value={<span className="capitalize">{r.vol_state}</span>} sub={`${pct(r.inputs.vol_percentile_3y, 0)} pctile (3y)`} />
           </div>
         ) : (
           <p className="text-sm text-ink-3">Not available</p>

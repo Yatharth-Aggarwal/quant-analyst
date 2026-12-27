@@ -7,7 +7,9 @@ import PriceChart from "@/components/charts/PriceChart";
 import Spark from "@/components/charts/Spark";
 import { Badge, Bar, Card, Delta, MetaLine, Skeleton, Stat, StockLink, SubscoreBars, Th, ScoreCell } from "@/components/ui";
 import { apiOrNull } from "@/lib/api";
+import Help from "@/components/Help";
 import { factorLabel, factorValue } from "@/lib/factors";
+import { helpKey } from "@/lib/glossary";
 import { crore, date, int, isNum, num, pct, price, SUBSCORE_LABEL, title } from "@/lib/format";
 import { SUBSCORES, type PricePoint, type RankingRow, type Statement, type StockHistory, type StockProfile, type StockScore, type Subscore } from "@/lib/types";
 
@@ -131,6 +133,7 @@ async function ScoreCard({ params }: { params: P }) {
         <Stat label="Rank" value={d.rank ? `#${d.rank}` : "—"} sub={n ? `of ${n}` : undefined} />
         {v2 && (
           <Stat
+            help="v2"
             label={
               <Link href="/models" className="hover:text-ink" title="multi_factor_v2: forward-tracked candidate model">
                 v2 candidate ↗
@@ -291,6 +294,7 @@ async function History({ params }: { params: P }) {
                 <div key={f.factor} className="flex justify-between gap-3 border-b border-line py-1">
                   <span className="text-ink-2">
                     {factorLabel(f.factor)} <span className="text-[11px] text-ink-3">({f.higher_is_better ? "higher better" : "lower better"})</span>
+                    <Help k={helpKey(f.factor)} />
                   </span>
                   <span className="num whitespace-nowrap">
                     {factorValue(f.factor, f.from)} → {factorValue(f.factor, f.to)}
@@ -321,14 +325,18 @@ async function FactorBreakdown({ params }: { params: P }) {
               <div className="mb-2 flex items-baseline justify-between border-b border-line pb-1.5">
                 <h3 className="text-sm font-semibold">
                   {SUBSCORE_LABEL[k]} <span className="text-xs font-normal text-ink-3">weight {Math.round(g.weight * 100)}%</span>
+                  <Help k={helpKey(k)} />
                 </h3>
                 <span className="num text-sm font-semibold">{num(g.score, 0)}</span>
               </div>
               <div className="space-y-1.5">
                 {g.factors.map((f) => (
                   <div key={f.factor} className="grid grid-cols-[1fr_84px_70px_28px] items-center gap-2 text-[13px]">
-                    <span className="truncate text-ink-2" title={`${factorLabel(f.factor)} · ${f.higher_is_better ? "higher is better" : "lower is better"}`}>
-                      {factorLabel(f.factor)} <span className="text-ink-3">{f.higher_is_better ? "↑" : "↓"}</span>
+                    <span className="flex min-w-0 items-center text-ink-2">
+                      <span className="truncate" title={`${factorLabel(f.factor)} · ${f.higher_is_better ? "higher is better" : "lower is better"}`}>
+                        {factorLabel(f.factor)} <span className="text-ink-3">{f.higher_is_better ? "↑" : "↓"}</span>
+                      </span>
+                      <Help k={helpKey(f.factor)} />
                     </span>
                     <span className="num text-right">
                       {f.flag === "not_applicable" ? <span className="text-xs text-ink-3">n/a (sector)</span> : f.flag === "missing" ? <span className="text-xs text-ink-3">missing</span> : factorValue(f.factor, f.raw)}
@@ -388,7 +396,10 @@ async function Fundamentals({ params, period }: { params: P; period: "A" | "Q" }
             <tbody>
               {LINES.map(([k, label, kind]) => (
                 <tr key={k} className="border-b border-line">
-                  <td className="py-1.5 pr-2 text-ink-2">{label}</td>
+                  <td className="py-1.5 pr-2 text-ink-2">
+                    {label}
+                    <Help k={helpKey(k)} />
+                  </td>
                   {periods.map((p) => {
                     const v = st[p][k];
                     return (
@@ -435,7 +446,10 @@ async function TechRisk({ params }: { params: P }) {
       <dl className="space-y-1 text-sm">
         {keys.map((k) => (
           <div key={k} className="flex justify-between gap-3 border-b border-line py-1">
-            <dt className="text-ink-2">{factorLabel(k)}</dt>
+            <dt className="text-ink-2">
+              {factorLabel(k)}
+              <Help k={helpKey(k)} />
+            </dt>
             <dd className="num">{factorValue(k, obj[k])}</dd>
           </div>
         ))}
