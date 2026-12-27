@@ -116,8 +116,8 @@ powershell -ExecutionPolicy Bypass -File D:\Nightowlery\quant-analyst\scripts\in
 
 | When (India time) | What |
 |---|---|
-| Every night 00:15 | prices, index levels and checks, then scoring of every session still missing, then the shadow |
-| Again at 02:15, 04:15 and 06:00 | the same, only if an earlier run failed or prices were not out yet |
+| Every night 23:00 | prices, index levels and checks, then scoring of every session still missing, then the shadow |
+| Again at 23:25, 23:50 and 00:15 | the same, only if an earlier run failed or prices were not out yet |
 | Once a week, after the scoring | Nifty 500 list, company results and corporate actions |
 
 - **Nothing to do:** if the last good run already covers the latest session, a run stops at once and does not start Docker.
@@ -135,7 +135,7 @@ The Celery containers (`docker compose --profile workers up -d --build`) do the 
 
 - Keep it plugged in. In **Control Panel → Power Options → Choose what closing the lid does**, set **When I close the lid → Plugged in** to **Do nothing**.
 - Leave it signed in, or Docker Desktop doesn't start.
-- Set Windows Update **active hours** to cover 00:00 to 07:00, so it doesn't restart during the nightly run.
+- Set Windows Update **active hours** to cover 23:00 to 01:00, so it doesn't restart during the nightly run.
 
 ## 6. Daily check and backups
 
@@ -145,9 +145,9 @@ Daily (one minute):
 .venv\Scripts\qa catch-up --dry-run
 ```
 
-Every list under `missing` should be empty, or hold only the latest session before 00:15.
+Every list under `missing` should be empty, or hold only the latest session before 23:00.
 
-Backups: the task "Nightowlery weekly backup" (Sunday 03:00) runs `D:\Nightowlery\_office\backup\backup.ps1`. It dumps this database with `scripts\backup.ps1`, then copies the whole Nightowlery folder to `C:\Nightowlery-Backup`. A test restore of the 23 Dec 2026 dump matched the live database on all six tables compared.
+Backups: the task "Nightowlery weekly backup" (Sunday 23:35) runs `D:\Nightowlery\_office\backup\backup.ps1`. It dumps this database with `scripts\backup.ps1`, then copies the whole Nightowlery folder to `C:\Nightowlery-Backup`. A test restore of the 23 Dec 2026 dump matched the live database on all six tables compared.
 
 ## 7. Manual chores that stay manual
 
