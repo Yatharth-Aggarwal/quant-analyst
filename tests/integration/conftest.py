@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, text
 from tests.fixtures import synthetic as syn
 
 AS_OF = date(2025, 11, 21)
-TABLES = ["backtest_trades", "backtest_holdings", "backtest_nav", "backtest_runs", "research_runs",
+TABLES = ["company_announcements", "backtest_trades", "backtest_holdings", "backtest_nav", "backtest_runs", "research_runs",
           "instrument_aliases", "audit_logs", "data_quality_issues", "ingestion_runs", "market_regimes", "factor_values", "quant_scores",
           "scoring_runs", "financial_statements", "adjustment_factors", "corporate_actions", "benchmark_prices",
           "daily_prices", "index_constituents", "instrument_symbol_history", "instruments"]

@@ -137,6 +137,24 @@ Running everything on one Windows laptop (WSL, Docker, moving data across, backu
 | Saturday 09:00 | fundamentals, corporate actions, adjustment factors |
 | Sunday 08:00 | universe sync (equity list + index snapshot) |
 
+### Company announcements (for stock research)
+
+`scripts/nightly.ps1` also saves what companies tell NSE that day, from [NSE's announcements feed](https://www.nseindia.com/rss-feed). Look here first when researching a stock: "what happened, and when?"
+
+```bash
+.venv/Scripts/qa news-search -s RELIANCE --since 2027-01-01     # one stock, newest first, as JSON
+.venv/Scripts/qa news-search --kind order --since 2027-01-01    # one kind over all stocks (`--kinds` lists them)
+.venv/Scripts/qa news-search -q "solar"                         # words in the name, heading or text
+.venv/Scripts/qa news                                           # save now by hand (skipped if saved in the last 40 minutes)
+```
+
+- **Each row:** symbol, exact time (IST), plain-word kind, short text, the text as filed, link to the filing, and when it was first saved.
+- **Paperwork** (newspaper notices, trading windows and so on) is marked `routine` and left out unless you add `--routine`.
+- **Not in the scores.** No scoring, backtest or ML code reads it, and a test checks that. Using it there needs its own pre-registered study.
+- **Limits:** company statements only, not press stories. The history starts on 31 Dec 2026. The feed empties at midnight, so a night without a run is a gap, and so are the last few minutes before midnight.
+- **Private data:** the feed files (`data/raw/nse_announcements/`) and the database stay on the computer. Don't commit or republish them: NSE's terms restrict automated collection.
+- **Labels:** the rules are in `data_engine/normalization/announcement_kind.py`. After changing them, run `qa news-search --relabel`.
+
 ## API
 
 Every request needs the header `X-API-Key: <API_KEY>`. Every response has this shape:
@@ -147,6 +165,8 @@ Every request needs the header `X-API-Key: <API_KEY>`. Every response has this s
 
 | Method | Path | What |
 |---|---|---|
+| GET | `/api/v1/announcements?symbol=&since=&until=&kind=&q=&routine=` | search company announcements (`/announcements/kinds` counts each kind) |
+| GET | `/api/v1/stocks/{symbol}/announcements` | one stock's announcements |
 | GET | `/api/v1/stocks?q=` | search by symbol / name / ISIN |
 | GET | `/api/v1/stocks/{symbol}` | profile, latest price, latest score, index memberships |
 | GET | `/api/v1/stocks/{symbol}/prices?start&end&adjusted` | OHLCV (adjusted or raw) |

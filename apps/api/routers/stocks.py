@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database.models import IndexConstituent
+from database.repositories import announcements as news_repo
 from database.repositories import fundamentals as fund_repo
 from database.repositories import instruments as inst_repo
 from database.repositories import prices as price_repo
@@ -100,6 +101,16 @@ def stock_fundamentals(symbol: str, period_type: str = Query("A", pattern="^(A|Q
                     as_of=as_of, data_freshness={"pit_quality": f["pit_quality"].value_counts().to_dict()
                                                  if len(f) else {}},
                     unavailable_metrics=nan_keys(ratios) + nan_keys(valuation))
+
+
+@router.get("/{symbol}/announcements")
+def stock_announcements(symbol: str, since: date | None = None, limit: int = Query(50, ge=1, le=500),
+                        session: Session = Depends(get_session)):
+    """What the company told NSE, newest first. Not used in the scores."""
+    inst = instrument_or_404(session, symbol)
+    rows, total = news_repo.search(session, symbol=inst.nse_symbol, since=since, limit=limit)
+    first, last = news_repo.collected_range(session)
+    return envelope(rows, as_of=last, count=len(rows), total=total, collected_since=first)
 
 
 @router.get("/{symbol}/technicals")

@@ -14,9 +14,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://quant:quant@localhost:5434/quant"
-    test_database_url: str = "postgresql+psycopg://quant:quant@localhost:5434/quant_test"
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: str = "postgresql+psycopg://quant:quant@127.0.0.1:5434/quant"
+    test_database_url: str = "postgresql+psycopg://quant:quant@127.0.0.1:5434/quant_test"
+    redis_url: str = "redis://127.0.0.1:6379/0"
 
     api_key: str = ""
     api_auth_disabled: bool = False

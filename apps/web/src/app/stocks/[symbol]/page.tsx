@@ -11,7 +11,7 @@ import Help from "@/components/Help";
 import { factorLabel, factorValue } from "@/lib/factors";
 import { helpKey } from "@/lib/glossary";
 import { crore, date, int, isNum, num, pct, price, SUBSCORE_LABEL, title } from "@/lib/format";
-import { SUBSCORES, type PricePoint, type RankingRow, type Statement, type StockHistory, type StockProfile, type StockScore, type Subscore } from "@/lib/types";
+import { SUBSCORES, type Announcement, type PricePoint, type RankingRow, type Statement, type StockHistory, type StockProfile, type StockScore, type Subscore } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Stock research" };
 
@@ -36,6 +36,9 @@ export default function StockPage(props: PageProps<"/stocks/[symbol]">) {
           <PriceCard params={params} />
         </Suspense>
       </div>
+      <Suspense fallback={<Skeleton h={200} />}>
+        <Announcements params={params} />
+      </Suspense>
       <Suspense fallback={<Skeleton h={420} />}>
         <History params={params} />
       </Suspense>
@@ -463,6 +466,73 @@ async function TechRisk({ params }: { params: P }) {
         {group("Technicals", t, ["price_vs_sma50", "price_vs_sma200", "dist_52w_high", "rsi_14", "adx_14", "rel_volume"])}
         {group("Risk", r, ["volatility_1y", "beta_1y", "max_drawdown_1y", "sharpe_1y", "var_95", "adv_value_20"])}
       </div>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ announcements
+
+function AnnouncementList({ rows }: { rows: Announcement[] }) {
+  return (
+    <ul className="text-sm">
+      {rows.map((a, i) => {
+        const day = a.announced_at.slice(0, 10); // exchange time: no zone, already IST
+        const sameDay = i > 0 && rows[i - 1].announced_at.slice(0, 10) === day;
+        return (
+          <li key={i} className="grid gap-x-4 gap-y-0.5 border-b border-line py-2.5 last:border-0 sm:grid-cols-[7rem_1fr]">
+            <div className="num text-xs leading-5 text-ink-3">
+              <span className={sameDay ? "sm:hidden" : "text-ink-2"}>{date(day)} </span>
+              <span className={sameDay ? "" : "sm:block"}>{a.announced_at.slice(11, 16)}</span>
+            </div>
+            <div className="min-w-0">
+              <div className="font-medium">{a.kind}</div>
+              {a.text && <p className="mt-0.5 break-words text-ink-2">{a.text}</p>}
+              {a.url && (
+                <a href={a.url} target="_blank" rel="noopener noreferrer" className="link text-xs">
+                  Read the filing
+                </a>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function MoreAnnouncements({ label, rows }: { label: string; rows: Announcement[] }) {
+  if (!rows.length) return null;
+  return (
+    <details className="mt-2 text-sm">
+      <summary className="link cursor-pointer py-1">
+        {label} ({rows.length})
+      </summary>
+      <AnnouncementList rows={rows} />
+    </details>
+  );
+}
+
+/** For reading only. If it cannot be loaded, the rest of the page still shows. */
+async function Announcements({ params }: { params: P }) {
+  const s = await sym(params);
+  const res = await apiOrNull<Announcement[]>(`/stocks/${encodeURIComponent(s)}/announcements`, { limit: 100 }).catch(() => null);
+  const main = (res?.data ?? []).filter((a) => !a.routine);
+  const routine = (res?.data ?? []).filter((a) => a.routine);
+  const since = res?.meta.collected_since as string | null | undefined;
+  return (
+    <Card title="Company news" subtitle={`What the company told NSE${since ? ` · saved since ${date(since.slice(0, 10))}` : ""} · times in IST · not used in the scores`}>
+      {!res ? (
+        <p className="text-sm text-ink-3">Company news could not be loaded.</p>
+      ) : main.length + routine.length === 0 ? (
+        <p className="text-sm text-ink-3">{since ? `Nothing saved for ${s} yet. Most companies don't have news every day.` : "Nothing saved yet. News is saved every night around 11 PM."}</p>
+      ) : (
+        <>
+          {main.length === 0 && <p className="text-sm text-ink-3">Only routine paperwork so far.</p>}
+          <AnnouncementList rows={main.slice(0, 6)} />
+          <MoreAnnouncements label="Older news" rows={main.slice(6)} />
+          <MoreAnnouncements label="Routine paperwork" rows={routine} />
+        </>
+      )}
     </Card>
   );
 }

@@ -202,6 +202,30 @@ class FinancialFiling(Base):
     ingested_at: Mapped[datetime] = _now()
 
 
+class CompanyAnnouncement(Base):
+    """What companies told the exchange, from NSE's daily feed. For stock research, not used in scores.
+
+    ``instrument_id`` is empty when the company could not be matched; ``ingested_at`` is when we first had it.
+    """
+
+    __tablename__ = "company_announcements"
+    __table_args__ = (Index("ix_announcements_lookup", "instrument_id", "announced_at"),
+                      Index("ix_announcements_time", "announced_at"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    instrument_id: Mapped[int | None] = mapped_column(ForeignKey("instruments.id"))
+    company_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    announced_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)  # exchange time (IST, naive)
+    subject: Mapped[str | None] = mapped_column(String(256))
+    detail: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(256), nullable=False)        # our plain-word type of ``subject``
+    routine: Mapped[bool] = mapped_column(Boolean, nullable=False)        # paperwork, by our reading
+    url: Mapped[str | None] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    ingested_at: Mapped[datetime] = _now()
+
+
 # ------------------------------------------------------------------ quant
 
 

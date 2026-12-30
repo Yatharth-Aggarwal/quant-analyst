@@ -47,11 +47,37 @@ function Show-Alert([string]$title, [string]$body, [switch]$Stay) {
     [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($toast)
 }
 
+# Company announcements (qa news) run beside the scores. Whatever happens in here, the scores and this
+# script's result stay the same: errors are only logged, and a slow run is stopped after two minutes.
+$newsLog = Join-Path $dir ("news-{0:yyyy-MM}.log" -f (Get-Date))
+function Save-News([switch]$InBackground) {
+    try {
+        $what = if ($InBackground) { 'news --fetch-only' } else { 'news' }
+        $p = Start-Process cmd.exe -WindowStyle Hidden -PassThru -ArgumentList '/c', "`"`"$python`" -m workers.cli $what >> `"$newsLog`" 2>&1`""
+        if ($InBackground) { return }
+        $null = $p.Handle
+        if (-not $p.WaitForExit(120 * 1000)) {
+            cmd /c "taskkill /T /F /PID $($p.Id) >nul 2>nul"
+            Write-Log 'News: stopped after two minutes. The scores are not affected.'
+        }
+        elseif ($p.ExitCode -ne 0) {
+            Write-Log "News: there was a problem (code $($p.ExitCode)), see $(Split-Path -Leaf $newsLog). The scores are not affected."
+            # A lost day cannot be fetched later, so say it once a night when three days are missing.
+            $now = Get-Date
+            if ($p.ExitCode -eq 2 -and $now.Hour -eq 23 -and $now.Minute -ge 45) {
+                Show-Alert 'Company news is not being saved' 'Nothing was saved for three days. The scores are not affected.'
+            }
+        }
+    }
+    catch { try { Write-Log "News: could not run. $_" } catch { } }
+}
+
 function Stop-WithAlert([string]$reason) {
     Write-Log "FAILED: $reason"
     Set-Content -Path $flag -Encoding utf8 -Value $reason
     try { Show-Alert "Quant's nightly run failed" "$reason It will try again at the next scheduled time." -Stay }
     catch { Write-Log "The alert could not be shown: $_" }
+    Save-News      # the announcements can still be saved as a file without the database
     exit 1
 }
 
@@ -62,7 +88,7 @@ if ($TestAlert) { Show-Alert 'Quant alert test' 'This is what you will see if a 
 try {
     # Nothing new since the last good run: stop here, without starting Docker.
     cmd /c "`"$python`" -m workers.cli nightly --if-needed >nul 2>nul"
-    if ($LASTEXITCODE -eq 3) { Write-Log 'Nothing to do.'; exit 0 }
+    if ($LASTEXITCODE -eq 3) { Write-Log 'Nothing to do.'; Save-News; exit 0 }
 
     Write-Log 'Started.'
     # After sleep the network needs a moment.
@@ -72,6 +98,8 @@ try {
         if ((Get-Date) -gt $deadline) { Stop-WithAlert 'There is no internet connection.' }
         Start-Sleep -Seconds 10
     }
+
+    Save-News -InBackground      # does not wait: the feed empties at midnight, scoring may take long
 
     if (-not (Test-Docker)) {
         Write-Log 'Starting Docker Desktop.'
@@ -102,6 +130,7 @@ try {
         Remove-Item $flag -Confirm:$false
         Show-Alert 'Quant is working again' "Scores are up to date through $($status.scored_through)."
     }
+    Save-News
     exit 0
 }
 catch { Stop-WithAlert "Unexpected error: $($_.Exception.Message)." }

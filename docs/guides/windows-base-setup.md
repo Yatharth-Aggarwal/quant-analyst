@@ -121,6 +121,8 @@ powershell -ExecutionPolicy Bypass -File D:\Nightowlery\quant-analyst\scripts\in
 | Once a week, after the scoring | Nifty 500 list, company results and corporate actions |
 
 - **Nothing to do:** if the last good run already covers the latest session, a run stops at once and does not start Docker.
+- **Company announcements:** every start also runs `qa news`, at most one download per 40 minutes, so normally 23:00 and 23:50. It is separate from scoring: its errors go to `data\logs\nightly\news-YYYY-MM.log`, it is stopped after two minutes, and it never changes the result of the night. Without the database the feed waits as a `.pending.xml.gz` file for the next run. An alert appears only after three days without a saved feed.
+- **Use 127.0.0.1, not localhost,** in `.env`: Docker publishes the database on 127.0.0.1 only, and on Windows a connection to `localhost` first tries IPv6 and can hang for minutes.
 - **Laptop was off or asleep:** the missed run starts soon after it is on again. Docker Desktop is started if it is closed.
 - **Alerts:** a failed run shows a Windows alert from "Quant Analyst" that stays until dismissed, and another one when it works again. A run also counts as failed when it finishes but a day is still without scores.
 - **Files:** the result of the last run is in `data\logs\nightly\status.json`, the log is next to it.

@@ -103,6 +103,8 @@ export type PricePoint = { date: string; open: number; high: number; low: number
 
 export type Statement = Record<string, number | string | null> & { published_date: string; pit_quality: string };
 
+export type Announcement = { announced_at: string; subject: string | null; detail: string | null; url: string | null; kind: string; routine: boolean; text: string | null };
+
 export type RegimePoint = { date: string; close: number; regime: string; vol_state: string; pct_vs_sma200: number | null };
 
 export type RunRow = {

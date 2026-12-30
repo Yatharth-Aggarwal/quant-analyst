@@ -21,6 +21,7 @@ export const GLOSSARY: Record<string, Entry> = {
   topn: { t: "In the top 50", s: "How many of this sector's stocks are among the 50 highest scores of all." },
   median: { t: "Median score", s: "The middle score: half the stocks in the sector score higher, half lower." },
   leaders: { t: "Leaders", s: "The stocks with the highest scores in that sector." },
+  news: { t: "Company news", s: "What the company itself told the stock exchange, such as results, orders won or a new boss.", more: ["The labels are plain words for NSE's own headings. Open the filing for the full text.", "It is for reading only and does not change the score. Newspaper stories are not included."] },
   // --- market
   regime: { t: "Market regime", s: "The mood of the whole market: bullish (rising), bearish (falling) or sideways.", more: ["Bullish: the Nifty 50 is more than 2% above its 200-day average and its 50-day average is rising.", "Bearish: more than 2% below, with a falling 50-day average. Everything else is sideways."] },
   breadth: { t: "Breadth", s: "How many stocks are taking part in a rise or a fall.", more: ["If the index rises but few stocks do, the rise rests on a handful of companies."] },
@@ -118,6 +119,7 @@ export const GLOSSARY: Record<string, Entry> = {
 
 /** On-screen label (lower case) → entry. Labels that are not here simply get no "?". */
 const ALIAS: Record<string, string> = {
+  "company news": "news",
   "quant score": "score", score: "score", overall: "score", "overall (0–100)": "score", "#": "rank", rank: "rank", "median score": "median", "in top 50": "topn", "top 50": "topn", "in overall top 50": "topn", leaders: "leaders",
   "score history": "history", "score trend": "history", "sector score trends": "history", "six-factor breakdown": "percentile", "sector scorecard": "median",
   "market regime": "regime", "nifty 50 and market regime": "regime", breadth: "breadth", "advancing / declining": "advdec", "above 200dma": "above200", "nifty vs 200dma": "nifty200", volatility: "volatility_1y", "nifty 50": "index", "nifty 500": "index",

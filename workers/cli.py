@@ -249,6 +249,44 @@ def nightly(if_needed: bool = typer.Option(False, "--if-needed", help="exit 3 at
         raise typer.Exit(1)
 
 
+@app.command("news")
+def news(fetch_only: bool = typer.Option(False, "--fetch-only", help="save the feed as a file, without the "
+                                                                     "database")) -> None:
+    """Save today's NSE company announcements (kept apart from scoring). Exit 1: a problem, 2: none saved for 3 days."""
+    from workers.jobs.news_jobs import run
+
+    out = run(fetch_only)
+    _print(out)
+    if out["stale"] or out["problems"]:
+        raise typer.Exit(2 if out["stale"] else 1)
+
+
+@app.command("news-search")
+def news_search(symbol: str = typer.Option(None, "--symbol", "-s"), since: str = typer.Option(None, help="YYYY-MM-DD"),
+                until: str = typer.Option(None, help="YYYY-MM-DD, included"),
+                kind: str = typer.Option(None, help="part of a kind, e.g. order, results, management"),
+                text: str = typer.Option(None, "--text", "-q", help="words in the name, heading or text"),
+                routine: bool = typer.Option(False, "--routine", help="include routine paperwork"),
+                limit: int = typer.Option(50), kinds: bool = typer.Option(False, "--kinds", help="only count each kind"),
+                relabel: bool = typer.Option(False, "--relabel", help="first apply changed label rules to old rows")) -> None:
+    """Search saved company announcements, newest first, as JSON (for stock research)."""
+    from data_engine.ingestion.announcements import relabel as relabel_all
+    from database.repositories import announcements as repo
+    from database.session import session_scope
+
+    with session_scope() as s:
+        if relabel:
+            relabel_all(s)
+            s.flush()
+        if kinds:
+            _print({"kinds": repo.kinds(s, _date(since))})
+            return
+        rows, total = repo.search(s, symbol=symbol, since=_date(since), until=_date(until), kind=kind, text=text,
+                                  routine=None if routine else False, limit=limit)
+        first, last = repo.collected_range(s)
+    _print({"total": total, "shown": len(rows), "saved_from": first, "saved_to": last, "announcements": rows})
+
+
 @app.command("coverage")
 def coverage() -> None:
     """Show stored price rows per source and system freshness."""

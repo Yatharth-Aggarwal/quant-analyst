@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
 from .deps import require_api_key
-from .routers import backtests, market, quant, screener, stocks, system
+from .routers import announcements, backtests, market, quant, screener, stocks, system
 
 API_PREFIX = "/api/v1"
 log = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ app = FastAPI(
     description="Research and analytics only. Outputs are quantitative research, not investment advice.",
 )
 
-for r in (stocks.router, quant.router, screener.router, market.router, system.router, backtests.router):
+for r in (stocks.router, announcements.router, quant.router, screener.router, market.router, system.router, backtests.router):
     app.include_router(r, prefix=API_PREFIX, dependencies=[Depends(require_api_key)])
 
 
