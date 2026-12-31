@@ -10,6 +10,13 @@ param([switch]$TestAlert)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+# After waking by itself, Windows sleeps again within two minutes unless a program holds it awake.
+# The hold ends with this script. The screen may still turn off.
+try {
+    $power = Add-Type -Name Power -Namespace Nightowlery -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+    [void]$power::SetThreadExecutionState([uint32]2147483649)   # ES_CONTINUOUS + ES_SYSTEM_REQUIRED
+}
+catch { }
 $dir = Join-Path $root 'data\logs\nightly'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $log = Join-Path $dir ("nightly-{0:yyyy-MM}.log" -f (Get-Date))
