@@ -82,7 +82,9 @@ def test_empty_or_broken_feed_leaves_no_file(tmp_path):
 
 
 def test_matching_by_name_then_symbol_and_never_on_a_shared_name():
-    m = A.Matcher([(1, "ALPHA", "Alpha and Beta Ltd"), (2, "TWIN1", "Twin Limited"), (3, "TWIN2", "Twin Ltd")])
+    m = A.Matcher([(1, "ALPHA", "Alpha and Beta Ltd", True), (2, "TWIN1", "Twin Limited", True), (3, "TWIN2", "Twin Ltd", True),
+                   (4, "GAMMA-RE", "GAMMA LTD", False), (5, "GAMMA", "Gamma Limited", True)])
+    assert m("Gamma Limited", None) == 5
     assert m("Alpha & Beta Limited", None) == 1
     assert m("Twin Limited", None) is None
     assert m("Renamed Co", "https://nsearchives.nseindia.in/corporate/ALPHA_30122026234908_x.pdf") == 1

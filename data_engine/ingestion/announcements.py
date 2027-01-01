@@ -69,14 +69,21 @@ def norm_name(name: str) -> str:
 
 
 class Matcher:
-    """Company name (or the symbol in NSE's file name) -> instrument id. Shared names match nothing."""
+    """Company name (or the symbol in NSE's file name) -> instrument id.
 
-    def __init__(self, instruments: list[tuple[int, str | None, str]]):
-        self.symbols = {s.upper(): i for i, s, _ in instruments if s}
+    Input: (id, symbol, name, active). A name shared with an inactive entry, such as an old rights issue,
+    means the active stock. A name shared by two active stocks matches nothing."""
+
+    def __init__(self, instruments: list[tuple[int, str | None, str, bool]]):
+        self.symbols = {s.upper(): i for i, s, _, _ in instruments if s}
         self.names: dict[str, int | None] = {}
-        for i, _, name in instruments:
-            k = norm_name(name)
-            self.names[k] = i if self.names.get(k, i) == i else None
+        for active in (False, True):
+            group: dict[str, int | None] = {}
+            for i, _, name, is_active in instruments:
+                if is_active == active:
+                    k = norm_name(name)
+                    group[k] = i if group.get(k, i) == i else None
+            self.names.update(group)
 
     def __call__(self, name: str, url: str | None) -> int | None:
         found = self.names.get(norm_name(name))
@@ -85,18 +92,26 @@ class Matcher:
         return found
 
 
+def _matcher(session: Session) -> Matcher:
+    rows = session.execute(select(Instrument.id, Instrument.nse_symbol, Instrument.name, Instrument.status))
+    return Matcher([(i, sym, name, status == "active") for i, sym, name, status in rows])
+
+
 def _labels(row: dict) -> dict:
     d = describe(row["subject"], row["detail"])
     return {"kind": d["kind"][:256], "routine": d["routine"]}
 
 
 def relabel(session: Session) -> int:
-    """Set kind and routine again from the stored text, after the rules in announcement_kind changed."""
-    changed = 0
+    """Apply today's rules to stored rows: kind and routine, and a stock for rows that have none yet."""
+    changed, match = 0, _matcher(session)
     for a in session.scalars(select(CompanyAnnouncement)):
         new = _labels({"subject": a.subject, "detail": a.detail})
         if (a.kind, a.routine) != (new["kind"], new["routine"]):
             a.kind, a.routine = new["kind"], new["routine"]
+            changed += 1
+        if a.instrument_id is None and (found := match(a.company_name, a.url)):
+            a.instrument_id = found
             changed += 1
     return changed
 
@@ -119,7 +134,7 @@ def load_pending(folder: Path | None = None) -> dict:
     if not files:
         return {"files": 0, "new": 0, "errors": []}
     with session_scope() as s:
-        match = Matcher([tuple(r) for r in s.execute(select(Instrument.id, Instrument.nse_symbol, Instrument.name))])
+        match = _matcher(s)
     done = 0
     for path in files:
         try:
