@@ -120,6 +120,7 @@ def test_scoring_code_never_reads_announcements():
     ("Commencement or postponement (Sub-para 1-Para B)", "", "Start or delay of operations", False),
     ("Updates", "X has informed the Exchange regarding 'Credit Rating reaffirmed'.", "Credit rating", False),
     ("General Updates", "X has informed the Exchange about trading window", "General Updates", False),
+    ("Change in Directors/KMP/SMP/Auditor/RTA", "", "Change in management or auditor", False),
     ("Something New", None, "Something New", False),
     (None, None, "Announcement", False),
 ])

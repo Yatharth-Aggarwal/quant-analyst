@@ -29,6 +29,7 @@ _KINDS: list[tuple[str, str, bool]] = [
     (r"fraud|default", "Fraud or default", False),
     (r"litigation|dispute|penalt|action\(?s?\)? (initiated|taken)|orders? passed", "Legal or regulator action", False),
     (r"acquisition|merger|demerger|amalgamation|arrangement|sale or disposal|joint venture", "Deal or restructuring", False),
+    (r"directors?/kmp", "Change in management or auditor", False),     # one NSE heading for all of them
     (r"auditor", "Change of auditor", False),
     (r"resignation|appointment|cessation|change in (management|director)|key managerial|demise", "Change in management", False),
     (r"rais(ing|e) of funds?|fund rais|allotment|rights issue|preferential|issuance of securities|qualified institution",
